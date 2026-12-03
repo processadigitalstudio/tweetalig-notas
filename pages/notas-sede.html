@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tweetalig — Notas de la sede</title>
+<link rel="stylesheet" href="../css/styles.css?v=2">
+<style>
+  .barra-filtros { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 16px; }
+  .campo-filtro { display: flex; flex-direction: column; gap: 4px; }
+  .campo-filtro label { font-size: 11.5px; font-weight: 500; color: var(--tinta-suave); text-transform: uppercase; letter-spacing: 0.02em; }
+  .campo-filtro input, .campo-filtro select {
+    font-family: var(--fuente-cuerpo); font-size: 13px; padding: 8px 10px;
+    border: 1px solid var(--linea); border-radius: 7px; background: var(--fondo); color: var(--tinta);
+  }
+  .campo-filtro input[type="text"] { min-width: 220px; }
+  .campo-filtro input[type="number"] { width: 80px; }
+
+  .pestanas { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; }
+  .pestana {
+    font-family: var(--fuente-cuerpo); font-size: 13px; font-weight: 500;
+    padding: 8px 16px; border-radius: 20px; border: 1px solid var(--linea);
+    background: var(--superficie); color: var(--tinta-suave); cursor: pointer;
+  }
+  .pestana.activa { background: var(--verde-marca); color: #fff; border-color: var(--verde-marca); }
+
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .chip { font-size: 12.5px; padding: 5px 12px; border-radius: 16px; border: 1px solid var(--linea); background: var(--superficie); color: var(--tinta); cursor: pointer; font-family: var(--fuente-cuerpo); }
+  .chip.activo { background: var(--azul-profundo); color: #fff; border-color: var(--azul-profundo); }
+
+  .tabla-reporte { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .tabla-reporte th, .tabla-reporte td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--linea); }
+  .tabla-reporte th { color: var(--tinta-suave); font-weight: 500; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.02em; position: sticky; top: 0; background: var(--fondo); }
+  .tabla-reporte td.num { text-align: center; }
+  .contenedor-tabla { overflow-x: auto; max-width: 100%; }
+  .contador { font-size: 13px; color: var(--tinta-suave); margin: 0 0 12px; }
+  .estado { font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 10px; white-space: nowrap; }
+  .estado.ok { background: #e3f4ee; color: #2d6a58; border: 1px solid #5db69c; }
+  .estado.alerta { background: #fbf0c9; color: #7a5d00; border: 1px solid #e6c14f; }
+  .estado.alerta2 { background: #f9dfc4; color: #8a4b12; border: 1px solid #e29a4f; }
+  .estado.perdida { background: #f8e1da; color: #8a3a22; border: 1px solid #d48167; }
+  .estado.sin { background: #eceff3; color: #4a5766; border: 1px solid #a9b3c1; }
+  .boton-secundario {
+    font-family: var(--fuente-cuerpo); font-size: 12.5px; font-weight: 500;
+    color: var(--azul-profundo); background: none; border: 1px dashed var(--azul-profundo);
+    border-radius: 6px; padding: 8px 12px; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <nav class="app-nav">
+    <div class="logo-nav-wrap"><img src="../assets/logo-tweetalig.png" alt="Tweetalig"></div>
+    <h1>Portal de notas</h1>
+    <div id="menu-rol"></div>
+    <a href="#" id="link-salir">Cerrar sesión</a>
+  </nav>
+  <main class="app-contenido">
+    <span class="etiqueta-rol">Reporte</span>
+    <h2>Notas de la sede</h2>
+    <p style="color: var(--tinta-suave); max-width: 760px; margin-top: -8px; font-size: 13.5px;">
+      Las notas de todos los estudiantes en un solo lugar. Filtra por año, período, ciclo, sede, programa, nivel, clase o profesor
+      (puedes marcar varios en cada filtro) y descarga exactamente lo que ves.
+    </p>
+
+    <div class="barra-filtros">
+      <div class="campo-filtro"><label for="f-anio">Año</label><select id="f-anio" data-multiple><option value="">Todos</option></select></div>
+      <div class="campo-filtro"><label for="f-periodo">Período</label><select id="f-periodo" data-multiple><option value="">Todos</option></select></div>
+      <div class="campo-filtro"><label for="f-ciclo">Ciclo</label><select id="f-ciclo" data-multiple><option value="">Todos</option></select></div>
+      <div class="campo-filtro" id="caja-sede"><label for="f-sede">Sede</label><select id="f-sede" data-multiple><option value="">Todas</option></select></div>
+      <div class="campo-filtro"><label for="f-programa">Programa</label><select id="f-programa" data-multiple><option value="">Todos</option></select></div>
+      <div class="campo-filtro"><label for="f-nivel">Nivel</label><select id="f-nivel" data-multiple><option value="">Todos</option></select></div>
+      <div class="campo-filtro"><label for="f-clase">Clase</label><select id="f-clase" data-multiple><option value="">Todas</option></select></div>
+      <div class="campo-filtro"><label for="f-profesor">Profesor</label><select id="f-profesor" data-multiple><option value="">Todos</option></select></div>
+      <div class="campo-filtro"><label for="f-estado">Estado de notas</label>
+        <select id="f-estado" data-multiple><option value="">Todos</option><option value="sin">Sin notas</option><option value="parcial">Parcial</option><option value="completo">Completo</option></select></div>
+      <div class="campo-filtro"><label for="f-min">Nota final desde</label><input type="number" id="f-min" min="0" max="5" step="0.1" placeholder="0.0"></div>
+      <div class="campo-filtro"><label for="f-max">hasta</label><input type="number" id="f-max" min="0" max="5" step="0.1" placeholder="5.0"></div>
+      <div class="campo-filtro"><label for="f-texto">Buscar</label><input type="text" id="f-texto" placeholder="Nombre, apellido o cédula..."></div>
+      <div class="campo-filtro"><label>&nbsp;</label><button type="button" class="boton-secundario" id="boton-limpiar">Limpiar filtros</button></div>
+    </div>
+
+    <div class="barra-filtros" style="margin-bottom:10px;">
+      <div class="campo-filtro"><label for="vista">Vista de la tabla</label>
+        <select id="vista"><option value="cortes">Promedio por corte</option><option value="notas">Cada nota</option></select></div>
+    </div>
+
+    <div id="aviso-carga" style="display:none; margin:0 0 12px; padding:10px 12px; border:1px solid #e6c14f; background:#fbf0c9; border-radius:8px; font-size:13px;"></div>
+    <p class="contador" id="contador"></p>
+    <div style="display:flex; gap:8px; align-items:center; margin-bottom:12px; flex-wrap:wrap;">
+      <select id="formato-descarga" style="font-family:var(--fuente-cuerpo); font-size:12.5px; padding:7px 8px; border:1px solid var(--linea); border-radius:6px; background:var(--fondo); color:var(--tinta);"><option value="xlsx">Excel (.xlsx)</option><option value="csv">CSV (texto)</option><option value="pdf">PDF</option></select>
+      <button type="button" class="boton-secundario" id="boton-descargar">Descargar lo que se ve</button>
+      <span id="aviso-descarga" style="font-size:12.5px; color:var(--tinta-suave);"></span>
+    </div>
+    <div class="contenedor-tabla"><table class="tabla-reporte" id="tabla"></table></div>
+  </main>
+</div>
+
+<script type="module">
+  import { requireAuth, registrarLog } from "../js/auth.js?v=3";
+  import { claveGrupo as claveDeGrupo, anclaDelGrupo } from "../js/grupos.js?v=2";
+  import { descargarTabla } from "../js/exportar.js?v=1";
+  import { leerClases } from "../js/clases-lectura.js?v=1";
+  import { db } from "../js/firebase-config.js?v=3";
+  import { collection, getDocs, getDoc, doc } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
+  import { cargarEstudiantesDeClases } from "../js/matricula.js?v=1";
+
+  const { usuario, rol, perfil } = await requireAuth(["master", "admin", "coordinador", "secretaria"]);
+  const esCoord = (rol === "coordinador" || rol === "secretaria");
+  const misSedes = perfil?.ciudadIds || (perfil?.ciudadId ? [perfil.ciudadId] : []);
+  const MAX_SIN_AVISO = 3; // períodos que se cargan sin pedir confirmación
+
+  const escapar = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const normalizar = (t) => String(t || "").toLowerCase().trim()
+    .replace(/[áàäâ]/g, "a").replace(/[éèëê]/g, "e").replace(/[íìïî]/g, "i").replace(/[óòöô]/g, "o").replace(/[úùüû]/g, "u");
+  const $ = (id) => document.getElementById(id);
+
+  let todasLasClases = [];
+  let clasesOtrasSedes = [];
+  const cachePeriodo = {};      // "2026-1-6" -> filas de ese período
+  const cachePrograma = {};
+  let filas = [];               // filas de los períodos cargados
+  let confirmadoMucho = false;
+  let cargaId = 0;
+
+  async function cargarClases() {
+    const snap = await leerClases(db, rol, perfil, [], { incluirDistancia: true });
+    todasLasClases = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    if (esCoord) {
+      clasesOtrasSedes = todasLasClases.filter((c) => !misSedes.includes(c.ciudadId));
+      todasLasClases = todasLasClases.filter((c) => misSedes.includes(c.ciudadId));
+    }
+  }
+
+  const clavePeriodoDe = (c) => `${c.anio}-${c.periodo}-${c.ciclo}`;
+
+  function llenar(select, pares) {
+    const primero = select.options[0] && select.options[0].value === "" ? select.options[0].outerHTML : "";
+    select.innerHTML = primero;
+    pares.forEach(([v, t]) => { const o = document.createElement("option"); o.value = String(v); o.textContent = t; select.appendChild(o); });
+  }
+
+  function poblarFiltrosFijos() {
+    const num = (a, b) => Number(b) - Number(a);
+    llenar($("f-anio"), [...new Set(todasLasClases.map((c) => c.anio))].sort(num).map((v) => [v, String(v)]));
+    llenar($("f-periodo"), [...new Set(todasLasClases.map((c) => c.periodo))].sort().map((v) => [v, `Período ${v}`]));
+    llenar($("f-ciclo"), [...new Set(todasLasClases.map((c) => c.ciclo))].sort((a, b) => a - b).map((v) => [v, `Ciclo ${v}`]));
+    const sedes = new Map();
+    todasLasClases.forEach((c) => { if (c.ciudadId) sedes.set(c.ciudadId, c.ciudadNombre || c.ciudadId); });
+    if (sedes.size <= 1) $("caja-sede").style.display = "none";
+    llenar($("f-sede"), [...sedes.entries()].sort((a, b) => a[1].localeCompare(b[1])));
+    // Por defecto: el período más reciente.
+    const reciente = [...new Set(todasLasClases.map(clavePeriodoDe))].sort((a, b) => {
+      const [a1, a2, a3] = a.split("-").map(Number), [b1, b2, b3] = b.split("-").map(Number);
+      return (b1 - a1) || (b2 - a2) || (b3 - a3);
+    })[0];
+    if (reciente) {
+      const [a, p, c] = reciente.split("-");
+      $("f-anio").value = a; $("f-periodo").value = p; $("f-ciclo").value = c;
+    }
+  }
+
+  // Clases que cumplen los filtros "de origen" (los que definen qué se carga y qué opciones hay).
+  function clasesPorFiltrosBase() {
+    const anios = $("f-anio").valores, pers = $("f-periodo").valores, ciclos = $("f-ciclo").valores, sedes = $("f-sede").valores;
+    return todasLasClases.filter((c) =>
+      (!anios.length || anios.includes(String(c.anio))) &&
+      (!pers.length || pers.includes(String(c.periodo))) &&
+      (!ciclos.length || ciclos.includes(String(c.ciclo))) &&
+      (!sedes.length || sedes.includes(c.ciudadId)));
+  }
+
+  // Programas, niveles, clases y profesores disponibles según lo elegido arriba.
+  function poblarFiltrosDependientes() {
+    const base = clasesPorFiltrosBase();
+    llenar($("f-programa"), [...new Set(base.map((c) => c.programaNombre).filter(Boolean))].sort().map((n) => [n, n]));
+    llenar($("f-nivel"), [...new Set(base.map((c) => c.nivel).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es", { numeric: true })).map((n) => [n, n]));
+    const clases = [...base].sort((a, b) => (a.nivel || "").localeCompare(b.nivel || "", "es", { numeric: true }) || (a.grupo || "").localeCompare(b.grupo || ""));
+    llenar($("f-clase"), clases.map((c) => [c.id, `${c.nivel} - ${c.grupo} (${c.ciudadNombre || "—"}, ${c.anio}-${c.periodo}/C${c.ciclo})`]));
+    const profes = new Map();
+    base.forEach((c) => { if (c.docenteCorreo) profes.set(c.docenteCorreo.toLowerCase(), c.docenteNombre || c.docenteCorreo); });
+    llenar($("f-profesor"), [...profes.entries()].sort((a, b) => a[1].localeCompare(b[1])));
+  }
+
+  function promedioCorte(corte, valores, i) {
+    let suma = 0;
+    for (let n = 0; n < corte.notas.length; n++) {
+      const v = valores[`c${i}n${n}`];
+      if (v === undefined || v === null || v === "" || isNaN(Number(v))) return null;
+      suma += Number(v) * (corte.notas[n].porcentaje / 100);
+    }
+    return suma;
+  }
+
+  async function cargarPeriodoClave(clave) {
+    if (cachePeriodo[clave]) return;
+    const clases = todasLasClases.filter((c) => clavePeriodoDe(c) === clave);
+    const grupos = {};
+    clases.forEach((c) => { (grupos[claveDeGrupo(c)] = grupos[claveDeGrupo(c)] || []).push(c); });
+    const ids = [...new Set(clases.map((c) => c.programaId).filter(Boolean))].filter((pid) => !(pid in cachePrograma));
+    await Promise.all(ids.map(async (pid) => {
+      try { const s = await getDoc(doc(db, "programas", pid)); cachePrograma[pid] = s.exists() ? s.data() : null; }
+      catch (e) { cachePrograma[pid] = null; }
+    }));
+
+    const resultado = [];
+    await Promise.all(Object.values(grupos).map(async (grupo) => {
+      grupo.sort((a, b) => (a.id < b.id ? -1 : 1));
+      const todos = await cargarEstudiantesDeClases(grupo, rol, perfil);
+      const estudiantes = todos.filter((e) => e.estado !== "movido");
+      if (!estudiantes.length) return;
+      const notasDocs = await Promise.all(estudiantes.map((e) => getDoc(doc(db, "notas", `${e.claseId}_${e.cedula}`))));
+      estudiantes.forEach((e, i) => {
+        const clase = grupo.find((c) => c.id === e.claseId) || grupo[0];
+        const programa = cachePrograma[clase.programaId] || null;
+        const valores = notasDocs[i].exists() ? (notasDocs[i].data().valores || {}) : {};
+        const llenas = Object.values(valores).filter((v) => v !== undefined && v !== null && v !== "").length;
+        const cortes = (programa && programa.cortes) ? programa.cortes.map((corte, ci) => ({
+          nombre: corte.nombre || `Corte ${ci + 1}`, peso: corte.peso,
+          notas: corte.notas.map((n, ni) => {
+            const v = valores[`c${ci}n${ni}`];
+            return { nombre: n.nombre || `Nota ${ni + 1}`, porcentaje: n.porcentaje, valor: (v === undefined || v === null || v === "" || isNaN(Number(v))) ? null : Number(v) };
+          }),
+          promedio: promedioCorte(corte, valores, ci)
+        })) : [];
+        let notaFinal = null;
+        if (cortes.length && cortes.every((c) => c.promedio !== null)) notaFinal = cortes.reduce((s, c) => s + c.promedio * (c.peso / 100), 0);
+        resultado.push({
+          cedula: e.cedula, nombre: e.nombre, apellido: e.apellido,
+          claseId: clase.id, nivel: clase.nivel, grupo: clase.grupo,
+          profesor: clase.docenteNombre || "—", profesorCorreo: (clase.docenteCorreo || "").toLowerCase(),
+          ciudadId: clase.ciudadId, sede: clase.ciudadNombre || "—",
+          programa: clase.programaNombre || "—", anio: clase.anio, periodo: clase.periodo, ciclo: clase.ciclo,
+          cortes, notaFinal, estadoNotas: llenas === 0 ? "sin" : (notaFinal === null ? "parcial" : "completo")
+        });
+      });
+    }));
+    cachePeriodo[clave] = resultado;
+  }
+
+  // Carga los períodos que piden los filtros (los que ya se cargaron no se piden otra vez).
+  async function cargarSegunFiltros() {
+    const mi = ++cargaId;
+    const claves = [...new Set(clasesPorFiltrosBase().map(clavePeriodoDe))];
+    const aviso = $("aviso-carga");
+    aviso.style.display = "none";
+    if (claves.length > MAX_SIN_AVISO && !confirmadoMucho && claves.some((k) => !cachePeriodo[k])) {
+      aviso.style.display = "block";
+      aviso.innerHTML = `Los filtros incluyen <b>${claves.length} períodos</b>, y cargarlos todos puede tardar. Elige año, período o ciclo para acotar, o
+        <button type="button" class="boton-secundario" id="boton-cargar-todo">Cargar los ${claves.length} períodos</button>`;
+      $("boton-cargar-todo").addEventListener("click", () => { confirmadoMucho = true; cargarSegunFiltros(); });
+      filas = []; $("contador").textContent = ""; $("tabla").innerHTML = "";
+      return;
+    }
+    $("contador").textContent = "Cargando notas...";
+    try {
+      for (const k of claves) { await cargarPeriodoClave(k); if (mi !== cargaId) return; }
+    } catch (error) {
+      console.error(error);
+      $("contador").innerHTML = `<span style="color:var(--error);">No se pudieron cargar las notas (${escapar(error.code || error.message)}).</span>`;
+      return;
+    }
+    if (mi !== cargaId) return;
+    filas = claves.flatMap((k) => cachePeriodo[k] || []);
+    pintar();
+  }
+
+  function filasFiltradas() {
+    const programas = $("f-programa").valores, niveles = $("f-nivel").valores, clases = $("f-clase").valores,
+      profes = $("f-profesor").valores, estados = $("f-estado").valores;
+    const min = $("f-min").value === "" ? null : Number($("f-min").value);
+    const max = $("f-max").value === "" ? null : Number($("f-max").value);
+    const texto = normalizar($("f-texto").value);
+    return filas.filter((f) => {
+      if (programas.length && !programas.includes(f.programa)) return false;
+      if (niveles.length && !niveles.includes(f.nivel)) return false;
+      if (clases.length && !clases.includes(f.claseId)) return false;
+      if (profes.length && !profes.includes(f.profesorCorreo)) return false;
+      if (estados.length && !estados.includes(f.estadoNotas)) return false;
+      if (min !== null && !(f.notaFinal !== null && f.notaFinal >= min)) return false;
+      if (max !== null && !(f.notaFinal !== null && f.notaFinal <= max)) return false;
+      if (texto && !(normalizar(`${f.apellido} ${f.nombre}`).includes(texto) || normalizar(`${f.nombre} ${f.apellido}`).includes(texto) || String(f.cedula).includes(texto))) return false;
+      return true;
+    });
+  }
+
+  let encabezadoActual = [], cuerpoActual = [];
+  const fmt = (v, d = 1) => (v === null || v === undefined ? "" : Number(v.toFixed(d)));
+
+  function pintar() {
+    const lista = filasFiltradas().sort((a, b) =>
+      (b.anio - a.anio) || (b.periodo - a.periodo) || (b.ciclo - a.ciclo) ||
+      (a.sede || "").localeCompare(b.sede || "") || (a.nivel || "").localeCompare(b.nivel || "", "es", { numeric: true }) ||
+      (a.grupo || "").localeCompare(b.grupo || "") || (a.apellido || "").localeCompare(b.apellido || "") || (a.nombre || "").localeCompare(b.nombre || ""));
+    const conFinal = lista.filter((f) => f.notaFinal !== null);
+    const prom = conFinal.length ? (conFinal.reduce((s, f) => s + f.notaFinal, 0) / conFinal.length).toFixed(2) : "—";
+    $("contador").textContent = `${lista.length} estudiante(s) de ${filas.length} cargados · ${conFinal.length} con nota final · promedio de notas finales: ${prom}`;
+
+    const vista = $("vista").value;
+    const unPrograma = new Set(lista.map((f) => f.programa)).size === 1;
+    const maxCortes = Math.max(0, ...lista.map((f) => f.cortes.length));
+    const modelo = lista.find((f) => f.cortes.length === maxCortes);
+    const enc = ["No.", "Período", "Sede", "Programa", "Clase", "Profesor", "Cédula", "Estudiante"];
+    const colsDinamicas = []; // [ci, ni|null]
+    for (let ci = 0; ci < maxCortes; ci++) {
+      const cm = modelo ? modelo.cortes[ci] : null;
+      if (vista === "cortes") { colsDinamicas.push([ci, null]); enc.push(unPrograma && cm ? `${cm.nombre} (${cm.peso}%)` : `Corte ${ci + 1}`); }
+      else {
+        const maxNotas = Math.max(0, ...lista.map((f) => (f.cortes[ci] ? f.cortes[ci].notas.length : 0)));
+        for (let ni = 0; ni < maxNotas; ni++) {
+          colsDinamicas.push([ci, ni]);
+          const nm = cm && cm.notas[ni];
+          enc.push(unPrograma && nm ? `${cm.nombre}: ${nm.nombre} (${nm.porcentaje}%)` : `C${ci + 1}·N${ni + 1}`);
+        }
+      }
+    }
+    enc.push("Nota final", "Estado");
+    const cuerpo = lista.map((f, i) => {
+      const fila = [i + 1, `${f.anio}-${f.periodo} / C${f.ciclo}`, f.sede, f.programa, `${f.nivel} - ${f.grupo}`, f.profesor, f.cedula, `${f.apellido} ${f.nombre}`];
+      colsDinamicas.forEach(([ci, ni]) => {
+        const c = f.cortes[ci];
+        if (!c) { fila.push(""); return; }
+        fila.push(ni === null ? fmt(c.promedio, 2) : (c.notas[ni] ? fmt(c.notas[ni].valor, 1) : ""));
+      });
+      fila.push(fmt(f.notaFinal, 2));
+      const est = f.estadoNotas === "sin" ? ["sin", "Sin notas"] : (f.estadoNotas === "parcial" ? ["alerta", "Parcial"] : ["ok", "Completo"]);
+      fila.push({ estado: est[0], texto: est[1] });
+      return fila;
+    });
+    encabezadoActual = enc; cuerpoActual = cuerpo;
+
+    const tabla = $("tabla");
+    tabla.innerHTML = `<thead><tr>${enc.map((h) => `<th>${escapar(h)}</th>`).join("")}</tr></thead>`;
+    const tb = document.createElement("tbody");
+    cuerpo.forEach((fila) => {
+      const tr = document.createElement("tr");
+      tr.innerHTML = fila.map((c, idx) => {
+        if (c && typeof c === "object") return `<td><span class="estado ${c.estado}">${escapar(c.texto)}</span></td>`;
+        const numerica = idx === 0 || idx >= 8;
+        return `<td${numerica ? ' class="num"' : ""}>${escapar(c)}</td>`;
+      }).join("");
+      tb.appendChild(tr);
+    });
+    tabla.appendChild(tb);
+  }
+
+  // ───────── Descarga de lo que se ve ─────────
+  function cargarScript(src, probar) {
+    if (probar()) return Promise.resolve();
+    return new Promise((ok, mal) => { const sc = document.createElement("script"); sc.src = src; sc.onload = ok; sc.onerror = () => mal(new Error("No se pudo cargar el generador de PDF.")); document.head.appendChild(sc); });
+  }
+  async function descargar() {
+    const aviso = $("aviso-descarga");
+    if (!cuerpoActual.length) { aviso.textContent = "No hay filas para descargar."; return; }
+    const formato = $("formato-descarga").value;
+    const nombre = `Notas_sede_${new Date().toISOString().slice(0, 10)}`;
+    aviso.style.color = ""; aviso.textContent = "Generando...";
+    try {
+      if (formato === "pdf") {
+        await cargarScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js", () => window.jspdf);
+        await cargarScript("https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js", () => window.jspdf?.jsPDF?.API?.autoTable);
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF({ orientation: "landscape", unit: "pt", format: encabezadoActual.length > 16 ? "a3" : "a4" });
+        pdf.setFont("helvetica", "bold"); pdf.setFontSize(13);
+        pdf.text("Tweetalig — Notas de la sede", 30, 30);
+        pdf.setFont("helvetica", "normal"); pdf.setFontSize(8.5);
+        pdf.text(`${cuerpoActual.length} estudiante(s) · generado el ${new Date().toLocaleString("es-CO")}`, 30, 44);
+        pdf.autoTable({
+          head: [encabezadoActual],
+          body: cuerpoActual.map((f) => f.map((c) => (c && typeof c === "object" ? c.texto : c))),
+          startY: 54, theme: "grid",
+          styles: { fontSize: encabezadoActual.length > 20 ? 5.5 : encabezadoActual.length > 14 ? 6.5 : 7.5, cellPadding: 2.5, lineColor: [200, 206, 212], lineWidth: 0.4 },
+          headStyles: { fillColor: [44, 61, 77], textColor: 255 },
+          margin: { left: 20, right: 20, bottom: 30 },
+          didDrawPage: () => { pdf.setFontSize(7.5); pdf.setTextColor(110); pdf.text(`Página ${pdf.internal.getNumberOfPages()}`, pdf.internal.pageSize.getWidth() - 30, pdf.internal.pageSize.getHeight() - 14, { align: "right" }); pdf.setTextColor(0); }
+        });
+        pdf.save(`${nombre}.pdf`);
+      } else {
+        await descargarTabla([encabezadoActual].concat(cuerpoActual), nombre, formato, "Notas");
+      }
+      aviso.style.color = "var(--verde-marca)"; aviso.textContent = "Listo.";
+      try { await registrarLog(usuario, rol, "Descargó notas de la sede", `${cuerpoActual.length} estudiante(s) — ${formato.toUpperCase()}`); } catch (e) { /* no bloquea */ }
+    } catch (e) {
+      console.error(e);
+      aviso.style.color = "var(--error)"; aviso.textContent = `No se pudo generar (${e.message}).`;
+    }
+  }
+
+  // ───────── Eventos ─────────
+  ["f-anio", "f-periodo", "f-ciclo", "f-sede"].forEach((id) => $(id).addEventListener("change", () => { confirmadoMucho = false; poblarFiltrosDependientes(); cargarSegunFiltros(); }));
+  ["f-programa", "f-nivel", "f-clase", "f-profesor", "f-estado", "vista"].forEach((id) => $(id).addEventListener("change", pintar));
+  ["f-min", "f-max", "f-texto"].forEach((id) => $(id).addEventListener("input", pintar));
+  $("boton-descargar").addEventListener("click", descargar);
+  $("boton-limpiar").addEventListener("click", () => {
+    ["f-programa", "f-nivel", "f-clase", "f-profesor", "f-estado"].forEach((id) => { $(id).value = ""; });
+    ["f-min", "f-max", "f-texto"].forEach((id) => { $(id).value = ""; });
+    pintar();
+  });
+
+  await cargarClases();
+  if (!todasLasClases.length) {
+    $("contador").textContent = "No hay clases en tu sede todavía.";
+  } else {
+    poblarFiltrosFijos();
+    poblarFiltrosDependientes();
+    await cargarSegunFiltros();
+  }
+</script>
+</body>
+</html>
