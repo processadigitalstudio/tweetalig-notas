@@ -288,9 +288,25 @@
       if (miCarga !== cargaPlanillaId) return;
       cierres = nuevosCierres;
       notasGuardadas = {};
-      todos.forEach((est, i) => {
-        notasGuardadas[est.cedula] = snapsNotas[i].exists() ? snapsNotas[i].data().valores || {} : {};
-      });
+      let heredadas = 0;
+      for (let i = 0; i < todos.length; i++) {
+        const est = todos[i];
+        let valores = snapsNotas[i].exists() ? (snapsNotas[i].data().valores || {}) : {};
+        // Si lo movieron de otra clase y aquí aún no tiene notas, se muestran las de la clase anterior
+        // (se copian a esta clase cuando el profesor guarde).
+        let origen = est.movidoDesde, saltos = 0;
+        while (!Object.keys(valores).length && origen && saltos < 4) {
+          try {
+            const so = await getDoc(doc(db, "notas", origen));
+            if (so.exists() && Object.keys(so.data().valores || {}).length) { valores = { ...so.data().valores }; heredadas++; break; }
+            const se = await getDoc(doc(db, "estudiantes", origen));
+            origen = se.exists() ? se.data().movidoDesde : null;
+          } catch (e) { break; }
+          saltos++;
+        }
+        notasGuardadas[est.cedula] = valores;
+      }
+      if (heredadas) mostrarAviso(`${heredadas} estudiante(s) venían de otra clase: se muestran sus notas anteriores. Pulsa "Guardar notas" para dejarlas en esta clase.`);
 
       corteActivoIndex = 0;
       pintarPestanas();
