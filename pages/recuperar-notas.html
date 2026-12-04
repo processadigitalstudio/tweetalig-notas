@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tweetalig — Recuperar notas</title>
+<link rel="stylesheet" href="../css/styles.css?v=2">
+<style>
+  .barra-filtros { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 16px; }
+  .campo-filtro { display: flex; flex-direction: column; gap: 4px; }
+  .campo-filtro label { font-size: 11.5px; font-weight: 500; color: var(--tinta-suave); text-transform: uppercase; letter-spacing: 0.02em; }
+  .campo-filtro input, .campo-filtro select {
+    font-family: var(--fuente-cuerpo); font-size: 13px; padding: 8px 10px;
+    border: 1px solid var(--linea); border-radius: 7px; background: var(--fondo); color: var(--tinta);
+  }
+  .campo-filtro input[type="text"] { min-width: 220px; }
+  .campo-filtro input[type="number"] { width: 80px; }
+
+  .pestanas { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; }
+  .pestana {
+    font-family: var(--fuente-cuerpo); font-size: 13px; font-weight: 500;
+    padding: 8px 16px; border-radius: 20px; border: 1px solid var(--linea);
+    background: var(--superficie); color: var(--tinta-suave); cursor: pointer;
+  }
+  .pestana.activa { background: var(--verde-marca); color: #fff; border-color: var(--verde-marca); }
+
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .chip { font-size: 12.5px; padding: 5px 12px; border-radius: 16px; border: 1px solid var(--linea); background: var(--superficie); color: var(--tinta); cursor: pointer; font-family: var(--fuente-cuerpo); }
+  .chip.activo { background: var(--azul-profundo); color: #fff; border-color: var(--azul-profundo); }
+
+  .tabla-reporte { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .tabla-reporte th, .tabla-reporte td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--linea); }
+  .tabla-reporte th { color: var(--tinta-suave); font-weight: 500; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.02em; position: sticky; top: 0; background: var(--fondo); }
+  .tabla-reporte td.num { text-align: center; }
+  .contenedor-tabla { overflow-x: auto; max-width: 100%; }
+  .contador { font-size: 13px; color: var(--tinta-suave); margin: 0 0 12px; }
+  .estado { font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 10px; white-space: nowrap; }
+  .estado.ok { background: #e3f4ee; color: #2d6a58; border: 1px solid #5db69c; }
+  .estado.alerta { background: #fbf0c9; color: #7a5d00; border: 1px solid #e6c14f; }
+  .estado.alerta2 { background: #f9dfc4; color: #8a4b12; border: 1px solid #e29a4f; }
+  .estado.perdida { background: #f8e1da; color: #8a3a22; border: 1px solid #d48167; }
+  .estado.sin { background: #eceff3; color: #4a5766; border: 1px solid #a9b3c1; }
+  .boton-secundario {
+    font-family: var(--fuente-cuerpo); font-size: 12.5px; font-weight: 500;
+    color: var(--azul-profundo); background: none; border: 1px dashed var(--azul-profundo);
+    border-radius: 6px; padding: 8px 12px; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <nav class="app-nav">
+    <div class="logo-nav-wrap"><img src="../assets/logo-tweetalig.png" alt="Tweetalig"></div>
+    <h1>Portal de notas</h1>
+    <div id="menu-rol"></div>
+    <a href="#" id="link-salir">Cerrar sesión</a>
+  </nav>
+  <main class="app-contenido">
+    <span class="etiqueta-rol">Master / Admin</span>
+    <h2>Recuperar notas</h2>
+    <p style="color: var(--tinta-suave); max-width: 780px; margin-top: -8px; font-size: 13.5px;">
+      Busca notas que “desaparecieron” de una clase. Revisa, para cada estudiante, si sus notas están en otra clase (por ejemplo, si lo movieron o recrearon la clase)
+      o en el historial de cambios, y las devuelve <b>solo a las celdas que hoy están vacías</b>. Nunca pisa una nota que ya exista, y antes de escribir guarda una copia de lo actual en el historial.
+    </p>
+
+    <div class="barra-filtros">
+      <div class="campo-filtro"><label for="r-profesor">Profesor</label><select id="r-profesor"><option value="">Selecciona...</option></select></div>
+      <div class="campo-filtro"><label for="r-clase">Clase</label><select id="r-clase"><option value="">Selecciona un profesor primero</option></select></div>
+      <div class="campo-filtro"><label for="r-corte">Qué recuperar</label>
+        <select id="r-corte"><option value="">Todos los cortes</option><option value="0">Solo corte 1</option><option value="1">Solo corte 2</option><option value="2">Solo corte 3</option><option value="3">Solo corte 4</option></select></div>
+      <div class="campo-filtro"><label>&nbsp;</label><button type="button" class="boton-secundario" id="boton-revisar">Revisar clase</button></div>
+    </div>
+
+    <p class="contador" id="contador"></p>
+    <div id="acciones" style="display:none; margin:0 0 12px; gap:8px; align-items:center; flex-wrap:wrap;">
+      <button type="button" class="boton-secundario" id="boton-restaurar" style="border-style:solid;">Restaurar los marcados</button>
+      <span id="aviso-restaurar" style="font-size:13px;"></span>
+    </div>
+    <div class="contenedor-tabla"><table class="tabla-reporte" id="tabla"></table></div>
+  </main>
+</div>
+
+<script type="module">
+  import { requireAuth, registrarLog } from "../js/auth.js?v=3";
+  import { leerClases } from "../js/clases-lectura.js?v=1";
+  import { cargarEstudiantesDeClases } from "../js/matricula.js?v=1";
+  import { db } from "../js/firebase-config.js?v=3";
+  import { collection, getDocs, getDoc, setDoc, doc, query, where } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
+
+  const { usuario, rol, perfil } = await requireAuth(["master", "admin"]);
+  const $ = (id) => document.getElementById(id);
+  const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  let clases = [];
+  let resultados = []; // un registro por estudiante revisado
+
+  const etiquetaClase = (c) => `${c.nivel} - ${c.grupo} (${c.ciudadNombre || "—"}, ${c.anio}-${c.periodo}/C${c.ciclo})`;
+  const esNota = (v) => v !== undefined && v !== null && v !== "" && !isNaN(Number(v));
+
+  async function cargar() {
+    const snap = await leerClases(db, rol, perfil, [], { incluirDistancia: true });
+    clases = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const profes = new Map();
+    clases.forEach((c) => { if (c.docenteCorreo) profes.set(c.docenteCorreo.toLowerCase(), c.docenteNombre || c.docenteCorreo); });
+    const sel = $("r-profesor");
+    [...profes.entries()].sort((a, b) => a[1].localeCompare(b[1])).forEach(([correo, nombre]) => {
+      const o = document.createElement("option"); o.value = correo; o.textContent = `${nombre} — ${correo}`; sel.appendChild(o);
+    });
+  }
+
+  function poblarClases() {
+    const correo = $("r-profesor").value;
+    const sel = $("r-clase");
+    sel.innerHTML = '<option value="">Selecciona la clase...</option>';
+    clases.filter((c) => (c.docenteCorreo || "").toLowerCase() === correo)
+      .sort((a, b) => (b.anio - a.anio) || (b.periodo - a.periodo) || (a.nivel || "").localeCompare(b.nivel || "", "es", { numeric: true }))
+      .forEach((c) => { const o = document.createElement("option"); o.value = c.id; o.textContent = etiquetaClase(c); sel.appendChild(o); });
+  }
+
+  // Filtra los valores al corte pedido ("" = todos) y deja solo notas válidas.
+  function limpiar(valores, corte) {
+    const out = {};
+    Object.entries(valores || {}).forEach(([k, v]) => {
+      if (!esNota(v)) return;
+      if (corte !== "" && !k.startsWith(`c${corte}n`)) return;
+      out[k] = Number(v);
+    });
+    return out;
+  }
+
+  async function revisar() {
+    const claseId = $("r-clase").value;
+    if (!claseId) { $("contador").textContent = "Elige profesor y clase."; return; }
+    const clase = clases.find((c) => c.id === claseId);
+    const corte = $("r-corte").value;
+    $("contador").textContent = "Revisando notas, otras clases e historial...";
+    $("tabla").innerHTML = ""; $("acciones").style.display = "none";
+    try {
+      const grupo = clases.filter((c) => c.id === claseId);
+      const estudiantes = (await cargarEstudiantesDeClases(grupo, rol, perfil)).filter((e) => e.estado !== "movido");
+      resultados = [];
+      for (const e of estudiantes) {
+        const idActual = `${e.claseId}_${e.cedula}`;
+        const refActual = doc(db, "notas", idActual);
+        const [snapActual, snapOtras, snapHistActual] = await Promise.all([
+          getDoc(refActual),
+          getDocs(query(collection(db, "notas"), where("cedula", "==", e.cedula))),
+          getDocs(collection(db, "notas", idActual, "historial"))
+        ]);
+        const actual = snapActual.exists() ? (snapActual.data().valores || {}) : {};
+        const fuentes = [];
+        snapHistActual.forEach((h) => {
+          const d = h.data();
+          fuentes.push({ tipo: "Historial de esta clase", detalle: `${new Date(d.fecha).toLocaleString("es-CO")} · ${d.guardadoPor || "?"}`, fecha: d.fecha || "", valores: limpiar(d.valores, corte) });
+        });
+        for (const o of snapOtras.docs) {
+          if (o.id === idActual) continue;
+          const otraClase = clases.find((c) => c.id === (o.data().claseId || o.id.split("_")[0]));
+          fuentes.push({ tipo: "Otra clase", detalle: otraClase ? etiquetaClase(otraClase) : `clase ${o.data().claseId || o.id.split("_")[0]} (ya no existe o no se ve)`, fecha: "9999", valores: limpiar(o.data().valores, corte) });
+          const h2 = await getDocs(collection(db, "notas", o.id, "historial"));
+          h2.forEach((h) => {
+            const d = h.data();
+            fuentes.push({ tipo: "Historial de otra clase", detalle: `${otraClase ? etiquetaClase(otraClase) : o.id.split("_")[0]} · ${new Date(d.fecha).toLocaleString("es-CO")} · ${d.guardadoPor || "?"}`, fecha: d.fecha || "", valores: limpiar(d.valores, corte) });
+          });
+        }
+        const actualLimpio = limpiar(actual, corte);
+        // Qué celdas vacías podría llenar cada fuente
+        fuentes.forEach((f) => { f.recuperables = Object.keys(f.valores).filter((k) => !(k in actualLimpio)); });
+        // La mejor fuente: más celdas recuperables; empate: la más reciente.
+        const util = fuentes.filter((f) => f.recuperables.length).sort((a, b) => (b.recuperables.length - a.recuperables.length) || String(b.fecha).localeCompare(String(a.fecha)));
+        // Si varias fuentes aportan celdas distintas, se combinan (la primera manda sobre las demás).
+        const combinado = {};
+        util.forEach((f) => f.recuperables.forEach((k) => { if (!(k in combinado)) combinado[k] = f.valores[k]; }));
+        resultados.push({ est: e, idActual, actual, nActual: Object.keys(actualLimpio).length, fuentes, util, combinado, marcado: Object.keys(combinado).length > 0 });
+      }
+    } catch (error) {
+      console.error(error);
+      $("contador").innerHTML = `<span style="color:var(--error);">No se pudo revisar (${esc(error.code || error.message)}).</span>`;
+      return;
+    }
+    pintar(clase);
+  }
+
+  function pintar(clase) {
+    const total = resultados.length;
+    const conRec = resultados.filter((r) => Object.keys(r.combinado).length > 0);
+    $("contador").innerHTML = `<b>${esc(etiquetaClase(clase))}</b> — ${total} estudiante(s) revisados · <b>${conRec.length}</b> con notas recuperables (${conRec.reduce((s, r) => s + Object.keys(r.combinado).length, 0)} celdas).`;
+    $("acciones").style.display = conRec.length ? "flex" : "none";
+    const t = $("tabla");
+    t.innerHTML = `<thead><tr><th></th><th>Estudiante</th><th>Cédula</th><th>Celdas con nota hoy</th><th>Celdas recuperables</th><th>De dónde saldrían</th></tr></thead>`;
+    const tb = document.createElement("tbody");
+    resultados.forEach((r, i) => {
+      const n = Object.keys(r.combinado).length;
+      const origen = r.util.length ? r.util.map((f) => `• ${esc(f.tipo)}: ${esc(f.detalle)} (+${f.recuperables.length})`).join("<br>") : '<span style="color:var(--tinta-suave);">Sin fuentes con notas faltantes</span>';
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td>${n ? `<input type="checkbox" data-i="${i}" ${r.marcado ? "checked" : ""}>` : ""}</td>
+        <td>${esc(`${r.est.apellido} ${r.est.nombre}`)}</td><td>${esc(r.est.cedula)}</td>
+        <td class="num">${r.nActual}</td><td class="num"><b>${n}</b>${n ? " (" + esc(Object.entries(r.combinado).map(([k, v]) => `${k.replace(/^c(\d+)n(\d+)$/, (m, c, nn) => `C${+c + 1}·N${+nn + 1}`)}=${v}`).join(", ")) + ")" : ""}</td>
+        <td style="font-size:12px;">${origen}</td>`;
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb);
+    t.querySelectorAll("input[data-i]").forEach((cb) => cb.addEventListener("change", () => { resultados[Number(cb.dataset.i)].marcado = cb.checked; }));
+  }
+
+  async function restaurar() {
+    const aviso = $("aviso-restaurar");
+    const lista = resultados.filter((r) => r.marcado && Object.keys(r.combinado).length);
+    if (!lista.length) { aviso.textContent = "No hay estudiantes marcados."; return; }
+    const celdas = lista.reduce((s, r) => s + Object.keys(r.combinado).length, 0);
+    if (!confirm(`Se van a devolver ${celdas} nota(s) a ${lista.length} estudiante(s), solo en celdas hoy vacías. Antes se guarda una copia de lo actual en el historial. ¿Continuar?`)) return;
+    aviso.style.color = ""; aviso.textContent = "Restaurando...";
+    let hechos = 0;
+    try {
+      for (const r of lista) {
+        const ref = doc(db, "notas", r.idActual);
+        const fresco = await getDoc(ref); // se relee: nunca se pisa lo que ya se haya escrito entre tanto
+        const valoresHoy = fresco.exists() ? (fresco.data().valores || {}) : {};
+        const aEscribir = {};
+        Object.entries(r.combinado).forEach(([k, v]) => { if (!esNota(valoresHoy[k])) aEscribir[k] = v; });
+        if (!Object.keys(aEscribir).length) continue;
+        if (fresco.exists()) {
+          await setDoc(doc(collection(db, "notas", r.idActual, "historial")), { valores: valoresHoy, guardadoPor: `RECUPERACIÓN (${usuario.email})`, fecha: new Date().toISOString() });
+        }
+        await setDoc(ref, { claseId: r.est.claseId, cedula: r.est.cedula, estudianteNombre: `${r.est.apellido} ${r.est.nombre}`, valores: { ...valoresHoy, ...aEscribir } }, { merge: true });
+        hechos++;
+      }
+      await registrarLog(usuario, rol, "Recuperó notas", `${etiquetaClase(clases.find((c) => c.id === $("r-clase").value) || {})} — ${hechos} estudiante(s)`);
+      aviso.style.color = "var(--verde-marca)"; aviso.textContent = `Listo: se restauraron las notas de ${hechos} estudiante(s). Abre la planilla de la clase para comprobarlo.`;
+      await revisar();
+    } catch (error) {
+      console.error(error);
+      aviso.style.color = "var(--error)"; aviso.textContent = `No se pudo restaurar (${error.code || error.message}). Se restauraron ${hechos} antes del error.`;
+    }
+  }
+
+  $("r-profesor").addEventListener("change", poblarClases);
+  $("boton-revisar").addEventListener("click", revisar);
+  $("boton-restaurar").addEventListener("click", restaurar);
+  await cargar();
+</script>
+</body>
+</html>
