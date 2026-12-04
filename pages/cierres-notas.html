@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tweetalig — Cierre de notas</title>
+<link rel="stylesheet" href="../css/styles.css?v=2">
+<style>
+  .barra-filtros { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 16px; }
+  .campo-filtro { display: flex; flex-direction: column; gap: 4px; }
+  .campo-filtro label { font-size: 11.5px; font-weight: 500; color: var(--tinta-suave); text-transform: uppercase; letter-spacing: 0.02em; }
+  .campo-filtro input, .campo-filtro select {
+    font-family: var(--fuente-cuerpo); font-size: 13px; padding: 8px 10px;
+    border: 1px solid var(--linea); border-radius: 7px; background: var(--fondo); color: var(--tinta);
+  }
+  .campo-filtro input[type="text"] { min-width: 220px; }
+  .campo-filtro input[type="number"] { width: 80px; }
+
+  .pestanas { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; }
+  .pestana {
+    font-family: var(--fuente-cuerpo); font-size: 13px; font-weight: 500;
+    padding: 8px 16px; border-radius: 20px; border: 1px solid var(--linea);
+    background: var(--superficie); color: var(--tinta-suave); cursor: pointer;
+  }
+  .pestana.activa { background: var(--verde-marca); color: #fff; border-color: var(--verde-marca); }
+
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .chip { font-size: 12.5px; padding: 5px 12px; border-radius: 16px; border: 1px solid var(--linea); background: var(--superficie); color: var(--tinta); cursor: pointer; font-family: var(--fuente-cuerpo); }
+  .chip.activo { background: var(--azul-profundo); color: #fff; border-color: var(--azul-profundo); }
+
+  .tabla-reporte { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .tabla-reporte th, .tabla-reporte td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--linea); }
+  .tabla-reporte th { color: var(--tinta-suave); font-weight: 500; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.02em; position: sticky; top: 0; background: var(--fondo); }
+  .tabla-reporte td.num { text-align: center; }
+  .contenedor-tabla { overflow-x: auto; max-width: 100%; }
+  .contador { font-size: 13px; color: var(--tinta-suave); margin: 0 0 12px; }
+  .estado { font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 10px; white-space: nowrap; }
+  .estado.ok { background: #e3f4ee; color: #2d6a58; border: 1px solid #5db69c; }
+  .estado.alerta { background: #fbf0c9; color: #7a5d00; border: 1px solid #e6c14f; }
+  .estado.alerta2 { background: #f9dfc4; color: #8a4b12; border: 1px solid #e29a4f; }
+  .estado.perdida { background: #f8e1da; color: #8a3a22; border: 1px solid #d48167; }
+  .estado.sin { background: #eceff3; color: #4a5766; border: 1px solid #a9b3c1; }
+  .boton-secundario {
+    font-family: var(--fuente-cuerpo); font-size: 12.5px; font-weight: 500;
+    color: var(--azul-profundo); background: none; border: 1px dashed var(--azul-profundo);
+    border-radius: 6px; padding: 8px 12px; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <nav class="app-nav">
+    <div class="logo-nav-wrap"><img src="../assets/logo-tweetalig.png" alt="Tweetalig"></div>
+    <h1>Portal de notas</h1>
+    <div id="menu-rol"></div>
+    <a href="#" id="link-salir">Cerrar sesión</a>
+  </nav>
+  <main class="app-contenido">
+    <span class="etiqueta-rol">Coordinación</span>
+    <h2>Cierre de notas</h2>
+    <p style="color: var(--tinta-suave); max-width: 780px; margin-top: -8px; font-size: 13.5px;">
+      Elige año, período, ciclo y sede. Cierra o habilita cada corte <b>por programa</b> (afecta a todas sus clases) o <b>por clase</b> (excepción solo para esa clase).
+      Con un corte cerrado, los profesores ven las notas pero no pueden cambiarlas. Tú puedes reabrirlo cuando quieras.
+    </p>
+    <div class="barra-filtros">
+      <div class="campo-filtro"><label for="c-anio">Año</label><select id="c-anio"></select></div>
+      <div class="campo-filtro"><label for="c-periodo">Período</label><select id="c-periodo"></select></div>
+      <div class="campo-filtro"><label for="c-ciclo">Ciclo</label><select id="c-ciclo"></select></div>
+      <div class="campo-filtro"><label for="c-sede">Sede</label><select id="c-sede"></select></div>
+    </div>
+    <p class="contador" id="contador"></p>
+    <h3 style="margin:18px 0 8px;">Por programa</h3>
+    <div class="contenedor-tabla"><table class="tabla-reporte" id="tabla-programas"></table></div>
+    <h3 style="margin:22px 0 8px;">Por clase <span style="font-size:12px; font-weight:400; color:var(--tinta-suave);">(clic en un corte para habilitarlo o cerrarlo solo en esa clase)</span></h3>
+    <div class="contenedor-tabla"><table class="tabla-reporte" id="tabla-clases"></table></div>
+  </main>
+</div>
+
+<script type="module">
+  import { requireAuth, registrarLog } from "../js/auth.js?v=3";
+  import { leerClases } from "../js/clases-lectura.js?v=1";
+  import { cierreIdDe, cerradoEfectivo } from "../js/cierres.js?v=1";
+  import { mostrarAviso } from "../js/aviso.js?v=1";
+  import { db } from "../js/firebase-config.js?v=3";
+  import { collection, getDocs, getDoc, setDoc, doc } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
+
+  const { usuario, rol, perfil } = await requireAuth(["master", "admin", "coordinador", "secretaria"]);
+  const $ = (id) => document.getElementById(id);
+  const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  let clases = [], programas = {}, datos = null, enPeriodo = [], sede = null;
+
+  async function cargarBase() {
+    const snap = await leerClases(db, rol, perfil, [], { incluirDistancia: true });
+    clases = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    try { (await getDocs(collection(db, "programas"))).forEach((d) => { programas[d.id] = d.data(); }); } catch (e) { console.warn(e); }
+    const uniq = (f) => [...new Set(clases.map(f))].filter((v) => v !== undefined && v !== null);
+    const llenar = (id, valores, orden) => { $(id).innerHTML = valores.sort(orden).map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join(""); };
+    llenar("c-anio", uniq((c) => c.anio), (a, b) => b - a);
+    llenar("c-periodo", uniq((c) => c.periodo), (a, b) => b - a);
+    llenar("c-ciclo", uniq((c) => c.ciclo), (a, b) => a - b);
+    const sedes = new Map(clases.map((c) => [c.ciudadId, c.ciudadNombre || c.ciudadId]));
+    $("c-sede").innerHTML = [...sedes.entries()].sort((a, b) => a[1].localeCompare(b[1])).map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join("");
+    // por defecto: el período más reciente
+    const ult = [...clases].sort((a, b) => (b.anio - a.anio) || (b.periodo - a.periodo) || (b.ciclo - a.ciclo))[0];
+    if (ult) { $("c-anio").value = ult.anio; $("c-periodo").value = ult.periodo; $("c-ciclo").value = ult.ciclo; $("c-sede").value = ult.ciudadId; }
+    ["c-anio", "c-periodo", "c-ciclo", "c-sede"].forEach((id) => $(id).addEventListener("change", cargarCierre));
+    await cargarCierre();
+  }
+
+  const nombreProg = (id) => programas[id]?.nombre || programas[id]?.nombrePrograma || id;
+  const nCortes = (id) => (programas[id]?.cortes || []).length || 2;
+  const nombreCorte = (id, k) => programas[id]?.cortes?.[k]?.nombre || `Corte ${k + 1}`;
+
+  async function cargarCierre() {
+    const anio = Number($("c-anio").value), periodo = Number($("c-periodo").value), ciclo = Number($("c-ciclo").value);
+    sede = $("c-sede").value;
+    enPeriodo = clases.filter((c) => c.anio === anio && c.periodo === periodo && c.ciclo === ciclo && c.ciudadId === sede);
+    if (!enPeriodo.length) { $("contador").textContent = "No hay clases con ese año, período, ciclo y sede."; $("tabla-programas").innerHTML = ""; $("tabla-clases").innerHTML = ""; return; }
+    const ref = doc(db, "cierres_corte", cierreIdDe(enPeriodo[0]));
+    let snap = null;
+    try { snap = await getDoc(ref); } catch (e) { console.warn(e); }
+    const d = snap && snap.exists() ? snap.data() : {};
+    datos = { programas: d.programas || {}, clases: d.clases || {}, cerrados: d.cerrados || [] };
+    // Migración suave: el cierre antiguo "toda la sede" pasa a cada programa.
+    if (datos.cerrados.length) {
+      [...new Set(enPeriodo.map((c) => c.programaId))].forEach((p) => { datos.programas[p] = [...new Set([...(datos.programas[p] || []), ...datos.cerrados])]; });
+      datos.cerrados = [];
+    }
+    pintar();
+  }
+
+  const progs = () => [...new Set(enPeriodo.map((c) => c.programaId))].sort((a, b) => nombreProg(a).localeCompare(nombreProg(b)));
+  const maxCortes = () => Math.max(...progs().map(nCortes));
+
+  function boton(cerrado, texto, extra = "") {
+    return `<button type="button" class="boton-secundario" style="border-style:solid; ${cerrado ? "background:#f8e1da; color:#8a3a22; border-color:#d48167;" : "background:#e3f4ee; color:#2d6a58; border-color:#5db69c;"} ${extra}">${cerrado ? "🔒" : "🟢"} ${texto}</button>`;
+  }
+
+  function pintar() {
+    const ps = progs(), mc = maxCortes();
+    $("contador").innerHTML = `<b>${esc($("c-anio").value)}-${esc($("c-periodo").value)} · Ciclo ${esc($("c-ciclo").value)} · ${esc($("c-sede").selectedOptions[0].textContent)}</b> — ${enPeriodo.length} clase(s), ${ps.length} programa(s).`;
+
+    // ── Programas ──
+    const tp = $("tabla-programas");
+    let h = `<thead><tr><th>Programa</th>${Array.from({ length: mc }, (_, k) => `<th>Corte ${k + 1}</th>`).join("")}</tr></thead><tbody>`;
+    h += `<tr style="background:var(--superficie);"><td><b>TODOS LOS PROGRAMAS</b></td>${Array.from({ length: mc }, (_, k) => {
+      const todos = ps.filter((p) => k < nCortes(p)).every((p) => (datos.programas[p] || []).includes(k));
+      return `<td data-todos="${k}">${boton(todos, todos ? "Reabrir todos" : "Cerrar todos")}</td>`;
+    }).join("")}</tr>`;
+    ps.forEach((p) => {
+      h += `<tr><td>${esc(nombreProg(p))}</td>${Array.from({ length: mc }, (_, k) => {
+        if (k >= nCortes(p)) return "<td>—</td>";
+        const c = (datos.programas[p] || []).includes(k);
+        return `<td data-prog="${esc(p)}" data-k="${k}">${boton(c, c ? "Cerrado" : "Abierto")}</td>`;
+      }).join("")}</tr>`;
+    });
+    tp.innerHTML = h + "</tbody>";
+    tp.querySelectorAll("td[data-prog] button").forEach((b) => b.addEventListener("click", () => alternarPrograma(b.parentElement.dataset.prog, Number(b.parentElement.dataset.k))));
+    tp.querySelectorAll("td[data-todos] button").forEach((b) => b.addEventListener("click", () => alternarTodos(Number(b.parentElement.dataset.todos))));
+
+    // ── Clases ──
+    const tc = $("tabla-clases");
+    let hc = `<thead><tr><th>Clase</th><th>Programa</th><th>Profesor</th>${Array.from({ length: mc }, (_, k) => `<th>Corte ${k + 1}</th>`).join("")}</tr></thead><tbody>`;
+    [...enPeriodo].sort((a, b) => (a.nivel || "").localeCompare(b.nivel || "", "es", { numeric: true }) || (a.grupo || "").localeCompare(b.grupo || "")).forEach((c) => {
+      hc += `<tr><td>${esc(c.nivel)} - ${esc(c.grupo)}</td><td style="font-size:12px;">${esc(nombreProg(c.programaId))}</td><td style="font-size:12px;">${esc(c.docenteNombre || c.docenteCorreo || "—")}</td>${Array.from({ length: mc }, (_, k) => {
+        if (k >= nCortes(c.programaId)) return "<td>—</td>";
+        const cer = cerradoEfectivo(datos, c, k);
+        const ov = (datos.clases[c.id] || {});
+        const excepcion = (ov.abrir || []).includes(k) || (ov.cerrar || []).includes(k);
+        return `<td data-clase="${esc(c.id)}" data-k="${k}">${boton(cer, (cer ? "Cerrado" : "Abierto") + (excepcion ? " *" : ""))}</td>`;
+      }).join("")}</tr>`;
+    });
+    tc.innerHTML = hc + `</tbody><caption style="caption-side:bottom; text-align:left; font-size:12px; color:var(--tinta-suave); padding-top:6px;">* = excepción solo para esa clase (distinta de lo que dice su programa).</caption>`;
+    tc.querySelectorAll("td[data-clase] button").forEach((b) => b.addEventListener("click", () => alternarClase(b.parentElement.dataset.clase, Number(b.parentElement.dataset.k))));
+  }
+
+  async function guardar(descripcion) {
+    const base = enPeriodo[0];
+    // Limpieza: sin entradas vacías
+    Object.keys(datos.programas).forEach((p) => { if (!datos.programas[p].length) delete datos.programas[p]; });
+    Object.keys(datos.clases).forEach((c) => { const o = datos.clases[c]; if (!(o.cerrar || []).length && !(o.abrir || []).length) delete datos.clases[c]; });
+    await setDoc(doc(db, "cierres_corte", cierreIdDe(base)), {
+      periodoKey: `${base.anio}-${base.periodo}-${base.ciclo}`, ciudadId: base.ciudadId, ciudadNombre: base.ciudadNombre || "",
+      programas: datos.programas, clases: datos.clases, cerrados: [],
+      actualizadoPor: usuario.email, fecha: new Date().toISOString()
+    });
+    try { await registrarLog(usuario, rol, "Cambió cierre de notas", `${descripcion} — ${base.ciudadNombre || base.ciudadId} ${base.anio}-${base.periodo}/C${base.ciclo}`); } catch (e) { /* no bloquea */ }
+  }
+
+  async function intentar(descripcion, confirmacion, cambio) {
+    if (!confirm(confirmacion)) return;
+    const copia = JSON.parse(JSON.stringify(datos));
+    try {
+      cambio();
+      await guardar(descripcion);
+      mostrarAviso("Listo: " + descripcion);
+    } catch (error) {
+      datos = copia;
+      mostrarAviso(`No se pudo guardar (${error.code || error.message}).`, "error");
+    }
+    pintar();
+  }
+
+  function alternarPrograma(p, k) {
+    const cerrado = (datos.programas[p] || []).includes(k);
+    const n = enPeriodo.filter((c) => c.programaId === p).length;
+    intentar(`${cerrado ? "reabrió" : "cerró"} el corte ${k + 1} de ${nombreProg(p)}`,
+      `¿${cerrado ? "Reabrir" : "Cerrar"} el corte ${k + 1} de "${nombreProg(p)}" en ${n} clase(s) de esta sede?\n${cerrado ? "Los profesores volverán a poder editar." : "Los profesores ya no podrán cambiar esas notas."}`,
+      () => {
+        const s = new Set(datos.programas[p] || []); cerrado ? s.delete(k) : s.add(k);
+        datos.programas[p] = [...s].sort((a, b) => a - b);
+        // al decidir por programa se borran las excepciones de sus clases para ese corte
+        enPeriodo.filter((c) => c.programaId === p).forEach((c) => { const o = datos.clases[c.id]; if (o) { o.cerrar = (o.cerrar || []).filter((x) => x !== k); o.abrir = (o.abrir || []).filter((x) => x !== k); } });
+      });
+  }
+
+  function alternarTodos(k) {
+    const ps = progs().filter((p) => k < nCortes(p));
+    const todos = ps.every((p) => (datos.programas[p] || []).includes(k));
+    intentar(`${todos ? "reabrió" : "cerró"} el corte ${k + 1} de todos los programas`,
+      `¿${todos ? "Reabrir" : "Cerrar"} el corte ${k + 1} en TODOS los programas y clases de esta sede?`,
+      () => {
+        ps.forEach((p) => {
+          const s = new Set(datos.programas[p] || []); todos ? s.delete(k) : s.add(k);
+          datos.programas[p] = [...s].sort((a, b) => a - b);
+        });
+        enPeriodo.forEach((c) => { const o = datos.clases[c.id]; if (o) { o.cerrar = (o.cerrar || []).filter((x) => x !== k); o.abrir = (o.abrir || []).filter((x) => x !== k); } });
+      });
+  }
+
+  function alternarClase(id, k) {
+    const c = enPeriodo.find((x) => x.id === id);
+    const cerrado = cerradoEfectivo(datos, c, k);
+    intentar(`${cerrado ? "habilitó" : "cerró"} el corte ${k + 1} solo en ${c.nivel} - ${c.grupo}`,
+      `¿${cerrado ? "Habilitar" : "Cerrar"} el corte ${k + 1} solo en la clase ${c.nivel} - ${c.grupo} (${c.docenteNombre || "sin profesor"})?`,
+      () => {
+        const o = datos.clases[id] || (datos.clases[id] = { cerrar: [], abrir: [] });
+        o.cerrar = (o.cerrar || []).filter((x) => x !== k); o.abrir = (o.abrir || []).filter((x) => x !== k);
+        const programaCierra = (datos.programas[c.programaId] || []).includes(k);
+        const quiero = !cerrado; // nuevo estado: cerrado = true
+        if (quiero !== programaCierra) (quiero ? o.cerrar : o.abrir).push(k); // solo si difiere de su programa
+      });
+  }
+
+  await cargarBase();
+</script>
+</body>
+</html>

@@ -635,6 +635,16 @@
         return;
       }
 
+      // Protección: no se borra una clase que todavía tiene estudiantes (sus notas quedarían huérfanas).
+      try {
+        const conEstudiantes = await getDocs(query(collection(db, "estudiantes"), where("claseId", "==", id)));
+        const activos = conEstudiantes.docs.filter((d) => d.data().estado !== "movido").length;
+        if (activos > 0) {
+          alert(`No se puede borrar: esta clase tiene ${activos} estudiante(s) matriculado(s) y sus notas se perderían de vista.\nMuévelos a otra clase o retíralos primero.`);
+          return;
+        }
+      } catch (e) { console.warn("No se pudo verificar estudiantes antes de borrar:", e); }
+
       if (!confirm(`¿Seguro que quieres borrar "${descripcion}"? Esto no se puede deshacer.`)) return;
 
       try {

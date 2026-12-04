@@ -74,6 +74,7 @@
   import { requireAuth, registrarLog } from "../js/auth.js?v=3";
   import { claveGrupo as claveDeGrupo } from "../js/grupos.js?v=2";
   import { mostrarAviso } from "../js/aviso.js?v=1";
+  import { cierreIdDe, cerradoEfectivo } from "../js/cierres.js?v=1";
   import { montarSelectorProfesor } from "../js/selector-profesor.js?v=1";
   import { leerClases } from "../js/clases-lectura.js?v=1";
   import { infoPeriodos, pintarTarjetas } from "../js/tarjetas-clases.js?v=1";
@@ -218,12 +219,13 @@
   let programaActual = null;
   let grupoActual = null;
   let notasGuardadas = {};
-  let cierres = {};          // sedeId -> [índices de cortes cerrados por coordinación]
+  let cierres = {};          // sedeId -> documento de cierres (programas / clases / cerrados)
   let cargaPlanillaId = 0;   // para ignorar cargas viejas si se cambia de clase rápido
 
   const periodoClaveActual = () => { const c = grupoActual.clases[0]; return `${c.anio}-${c.periodo}-${c.ciclo}`; };
   const sedeDeEstudiante = (est) => (grupoActual.clases.find((c) => c.id === est.claseId) || grupoActual.clases[0]).ciudadId;
-  const corteCerradoPara = (est, idx) => (cierres[sedeDeEstudiante(est)] || []).includes(idx);
+  const claseDeEstudiante = (est) => grupoActual.clases.find((c) => c.id === est.claseId) || grupoActual.clases[0];
+  const corteCerradoPara = (est, idx) => cerradoEfectivo(cierres[sedeDeEstudiante(est)], claseDeEstudiante(est), idx);
 
   async function cargarPlanilla(claveGrupo) {
     const grupo = gruposClase.find((g) => g.key === claveGrupo);
@@ -281,8 +283,8 @@
         Promise.all(sedesGrupo.map(async (sd) => {
           try {
             const sn = await getDoc(doc(db, "cierres_corte", `${periodoClaveActual()}__${sd}`));
-            nuevosCierres[sd] = sn.exists() ? (sn.data().cerrados || []) : [];
-          } catch (e) { nuevosCierres[sd] = []; }
+            nuevosCierres[sd] = sn.exists() ? sn.data() : {};
+          } catch (e) { nuevosCierres[sd] = {}; }
         }))
       ]);
       if (miCarga !== cargaPlanillaId) return;
@@ -318,55 +320,12 @@
   }
 
 
-  // ───── Cierre de cortes (decide coordinación; aplica a toda la sede en ese período) ─────
+  // ───── Cierre de cortes: se gestiona en la pantalla "Cierre de notas" ─────
   function montarControlCierres(contenedor) {
-    const misSedesIds = perfil?.ciudadIds || (perfil?.ciudadId ? [perfil.ciudadId] : []);
-    const sedes = [...new Map(grupoActual.clases.map((c) => [c.ciudadId, c.ciudadNombre || c.ciudadId])).entries()]
-      .filter(([id]) => rol === "admin" || rol === "master" || misSedesIds.includes(id));
-    if (!sedes.length) return;
-    const caja = document.createElement("div");
-    caja.style.cssText = "margin:0 0 14px; padding:10px 12px; border:1px solid var(--linea); border-radius:8px; background:var(--superficie); font-size:13px;";
-    caja.innerHTML = `<div style="font-weight:600; margin-bottom:6px;">Cierre de cortes — período ${periodoClaveActual().replace(/-(\d+)$/, " / Ciclo $1")}</div>
-      <div style="color:var(--tinta-suave); font-size:12px; margin-bottom:8px;">Al cerrar un corte, los profesores de esa sede ya no pueden cambiar sus notas (en ninguna clase de ese período). Coordinación puede reabrirlo cuando quiera.</div>`;
-    sedes.forEach(([sedeId, sedeNombre]) => {
-      const fila = document.createElement("div");
-      fila.style.cssText = "display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:4px 0;";
-      fila.innerHTML = `<b style="min-width:110px;">${sedeNombre}</b>`;
-      (programaActual.cortes || []).forEach((corte, i) => {
-        const cerrado = (cierres[sedeId] || []).includes(i);
-        const b = document.createElement("button");
-        b.type = "button"; b.className = "boton-secundario";
-        b.style.cssText = cerrado ? "border-style:solid; background:#f8e1da; color:#8a3a22; border-color:#d48167;" : "";
-        b.textContent = cerrado ? `🔒 ${corte.nombre} cerrado — Reabrir` : `🟢 ${corte.nombre} abierto — Cerrar`;
-        b.addEventListener("click", () => alternarCierre(sedeId, sedeNombre, i, corte.nombre, !cerrado));
-        fila.appendChild(b);
-      });
-      caja.appendChild(fila);
-    });
+    const caja = document.createElement("p");
+    caja.style.cssText = "margin:0 0 14px; font-size:13px; color:var(--tinta-suave);";
+    caja.innerHTML = `Para cerrar o habilitar cortes por programa o por clase, usa <a href="cierres-notas.html"><b>Cierre de notas</b></a>.`;
     contenedor.appendChild(caja);
-  }
-
-  async function alternarCierre(sedeId, sedeNombre, indice, nombreCorte, cerrar) {
-    const msg = cerrar
-      ? `¿Cerrar el ${nombreCorte} en ${sedeNombre} (${periodoClaveActual()})?\nLos profesores de esa sede ya no podrán cambiar sus notas.`
-      : `¿Reabrir el ${nombreCorte} en ${sedeNombre} (${periodoClaveActual()})?\nLos profesores volverán a poder editarlo.`;
-    if (!confirm(msg)) return;
-    const actuales = new Set(cierres[sedeId] || []);
-    cerrar ? actuales.add(indice) : actuales.delete(indice);
-    const cerrados = [...actuales].sort((a, b) => a - b);
-    try {
-      await setDoc(doc(db, "cierres_corte", `${periodoClaveActual()}__${sedeId}`), {
-        periodoKey: periodoClaveActual(), ciudadId: sedeId, ciudadNombre: sedeNombre,
-        cerrados, actualizadoPor: usuario.email, fecha: new Date().toISOString()
-      });
-      cierres[sedeId] = cerrados;
-      try { await registrarLog(usuario, rol, cerrar ? "Cerró un corte" : "Reabrió un corte", `${nombreCorte} — ${sedeNombre} — ${periodoClaveActual()}`); } catch (e) { /* no bloquea */ }
-      mostrarAviso(cerrar ? `${nombreCorte} cerrado en ${sedeNombre}.` : `${nombreCorte} reabierto en ${sedeNombre}.`);
-      pintarPestanas();
-      if (corteActivoIndex === "resumen") pintarResumen(); else pintarTablaCorte();
-    } catch (error) {
-      mostrarAviso(`No se pudo cambiar el cierre (${error.code || error.message}).`, "error");
-    }
   }
 
   function pintarPestanas() {

@@ -371,11 +371,18 @@ service cloud.firestore {
       }
 
       // Cortes cerrados por coordinación (colección cierres_corte): el PROFESOR no puede
-      // cambiar las notas de un corte cerrado (c0n*, c1n*, ...). Admin/Master/coordinación no se ven afectados.
-      function cortesCerradosDeMiClase() {
+      // cambiar las notas de un corte cerrado (c0n*, c1n*, ...). Se cierra por programa, por clase
+      // (excepciones "cerrar"/"abrir") o, en el formato antiguo, para toda la sede.
+      // Admin/Master/coordinación no se ven afectados. Debe coincidir con js/cierres.js.
+      function corteCerradoParaMiClase(k) {
         let c = claseReferenciada();
         let ruta = /databases/$(database)/documents/cierres_corte/$(string(c.anio) + '-' + string(c.periodo) + '-' + string(c.ciclo) + '__' + c.ciudadId);
-        return exists(ruta) ? get(ruta).data.get('cerrados', []) : [];
+        let d = exists(ruta) ? get(ruta).data : {};
+        let ov = d.get('clases', {}).get(claseIdDelDocumento(), {});
+        return !(k in ov.get('abrir', [])) && (
+          k in ov.get('cerrar', []) ||
+          k in d.get('programas', {}).get(c.get('programaId', ''), []) ||
+          k in d.get('cerrados', []));
       }
       function cambiaClavesDeCorte(prefijo) {
         let antes = resource == null ? {} : resource.data.get('valores', {});
@@ -385,11 +392,15 @@ service cloud.firestore {
           prefijo + '5', prefijo + '6', prefijo + '7', prefijo + '8', prefijo + '9']);
       }
       function profesorTocaCorteCerrado() {
-        let cerrados = cortesCerradosDeMiClase();
-        return (0 in cerrados && cambiaClavesDeCorte('c0n')) ||
-               (1 in cerrados && cambiaClavesDeCorte('c1n')) ||
-               (2 in cerrados && cambiaClavesDeCorte('c2n')) ||
-               (3 in cerrados && cambiaClavesDeCorte('c3n'));
+        return (cambiaClavesDeCorte('c0n') && corteCerradoParaMiClase(0)) ||
+               (cambiaClavesDeCorte('c1n') && corteCerradoParaMiClase(1)) ||
+               (cambiaClavesDeCorte('c2n') && corteCerradoParaMiClase(2)) ||
+               (cambiaClavesDeCorte('c3n') && corteCerradoParaMiClase(3));
+      }
+      // Protección anti-pérdida: un profesor nunca puede dejar un documento con MENOS notas que antes.
+      function profesorQuitaNotas() {
+        return resource != null &&
+          !request.resource.data.get('valores', {}).keys().hasAll(resource.data.get('valores', {}).keys());
       }
 
       // Leer: admin/master (todo), coordinación (solo su sede), profesor (solo sus clases).
@@ -399,7 +410,7 @@ service cloud.firestore {
       allow create, update: if estaLogueado() && (
         esMaster() ||
         ((esAdminOMaster() || esMiPropiaClase()) && periodoEstaActivo(claseReferenciada()) &&
-          !(miRol() == 'profesor' && profesorTocaCorteCerrado()))
+          !(miRol() == 'profesor' && (profesorTocaCorteCerrado() || profesorQuitaNotas())))
       );
       allow delete: if esAdminOMaster();
 
