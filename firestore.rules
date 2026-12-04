@@ -345,6 +345,17 @@ service cloud.firestore {
     // Colección "notas": el ID del documento es "{claseId}_{cedula}", así
     // podemos saber de qué clase es sin depender de que el documento ya
     // exista (leer un documento inexistente rompía la validación anterior).
+    // Cierre de cortes por sede y período. ID: "<anio>-<periodo>-<ciclo>__<ciudadId>".
+    // Lo leen todos los usuarios con sesión; lo cambian Admin/Master o la coordinación de esa sede.
+    match /cierres_corte/{id} {
+      allow read: if estaLogueado();
+      allow create, update: if estaLogueado() && (
+        esAdminOMaster() ||
+        (miRol() in ['coordinador', 'secretaria'] && request.resource.data.ciudadId in misSedes())
+      ) && id == request.resource.data.periodoKey + '__' + request.resource.data.ciudadId;
+      allow delete: if estaLogueado() && esAdminOMaster();
+    }
+
     match /notas/{id} {
       function claseIdDelDocumento() {
         return id.split('_')[0];
@@ -359,13 +370,36 @@ service cloud.firestore {
         return miRol() in ['coordinador', 'secretaria'] && claseReferenciada().ciudadId in misSedes();
       }
 
+      // Cortes cerrados por coordinación (colección cierres_corte): el PROFESOR no puede
+      // cambiar las notas de un corte cerrado (c0n*, c1n*, ...). Admin/Master/coordinación no se ven afectados.
+      function cortesCerradosDeMiClase() {
+        let c = claseReferenciada();
+        let ruta = /databases/$(database)/documents/cierres_corte/$(string(c.anio) + '-' + string(c.periodo) + '-' + string(c.ciclo) + '__' + c.ciudadId);
+        return exists(ruta) ? get(ruta).data.get('cerrados', []) : [];
+      }
+      function cambiaClavesDeCorte(prefijo) {
+        let antes = resource == null ? {} : resource.data.get('valores', {});
+        let ahora = request.resource.data.get('valores', {});
+        return ahora.diff(antes).affectedKeys().hasAny([
+          prefijo + '0', prefijo + '1', prefijo + '2', prefijo + '3', prefijo + '4',
+          prefijo + '5', prefijo + '6', prefijo + '7', prefijo + '8', prefijo + '9']);
+      }
+      function profesorTocaCorteCerrado() {
+        let cerrados = cortesCerradosDeMiClase();
+        return (0 in cerrados && cambiaClavesDeCorte('c0n')) ||
+               (1 in cerrados && cambiaClavesDeCorte('c1n')) ||
+               (2 in cerrados && cambiaClavesDeCorte('c2n')) ||
+               (3 in cerrados && cambiaClavesDeCorte('c3n'));
+      }
+
       // Leer: admin/master (todo), coordinación (solo su sede), profesor (solo sus clases).
       allow read: if estaLogueado() && (esAdminOMaster() || esMiSedeComoCoordinacion() || esMiPropiaClase());
       // Escribir: SOLO admin/master o el profesor dueño de la clase, Y SOLO
       // si el período de esa clase sigue activo (Master siempre puede, sin excepción).
       allow create, update: if estaLogueado() && (
         esMaster() ||
-        ((esAdminOMaster() || esMiPropiaClase()) && periodoEstaActivo(claseReferenciada()))
+        ((esAdminOMaster() || esMiPropiaClase()) && periodoEstaActivo(claseReferenciada()) &&
+          !(miRol() == 'profesor' && profesorTocaCorteCerrado()))
       );
       allow delete: if esAdminOMaster();
 
