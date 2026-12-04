@@ -111,7 +111,7 @@
   function poblarClases() {
     const correo = $("r-profesor").value;
     const sel = $("r-clase");
-    sel.innerHTML = '<option value="">Selecciona la clase...</option>';
+    sel.innerHTML = '<option value="">Selecciona la clase...</option><option value="__todas__">★ TODAS las clases de este profesor</option>';
     clases.filter((c) => (c.docenteCorreo || "").toLowerCase() === correo)
       .sort((a, b) => (b.anio - a.anio) || (b.periodo - a.periodo) || (a.nivel || "").localeCompare(b.nivel || "", "es", { numeric: true }))
       .forEach((c) => { const o = document.createElement("option"); o.value = c.id; o.textContent = etiquetaClase(c); sel.appendChild(o); });
@@ -131,12 +131,13 @@
   async function revisar() {
     const claseId = $("r-clase").value;
     if (!claseId) { $("contador").textContent = "Elige profesor y clase."; return; }
-    const clase = clases.find((c) => c.id === claseId);
+    const todas = claseId === "__todas__";
+    const clase = todas ? { nivel: "TODAS LAS CLASES", grupo: "", ciudadNombre: "", anio: "", periodo: "", ciclo: "" } : clases.find((c) => c.id === claseId);
     const corte = $("r-corte").value;
     $("contador").textContent = "Revisando notas, otras clases e historial...";
     $("tabla").innerHTML = ""; $("acciones").style.display = "none";
     try {
-      const grupo = clases.filter((c) => c.id === claseId);
+      const grupo = todas ? clases.filter((c) => (c.docenteCorreo || "").toLowerCase() === $("r-profesor").value) : clases.filter((c) => c.id === claseId);
       const estudiantes = (await cargarEstudiantesDeClases(grupo, rol, perfil)).filter((e) => e.estado !== "movido");
       resultados = [];
       for (const e of estudiantes) {
@@ -184,17 +185,17 @@
   function pintar(clase) {
     const total = resultados.length;
     const conRec = resultados.filter((r) => Object.keys(r.combinado).length > 0);
-    $("contador").innerHTML = `<b>${esc(etiquetaClase(clase))}</b> — ${total} estudiante(s) revisados · <b>${conRec.length}</b> con notas recuperables (${conRec.reduce((s, r) => s + Object.keys(r.combinado).length, 0)} celdas).`;
+    $("contador").innerHTML = `<b>${esc(clase.nivel === "TODAS LAS CLASES" ? "Todas las clases del profesor" : etiquetaClase(clase))}</b> — ${total} estudiante(s) revisados · <b>${conRec.length}</b> con notas recuperables (${conRec.reduce((s, r) => s + Object.keys(r.combinado).length, 0)} celdas).`;
     $("acciones").style.display = conRec.length ? "flex" : "none";
     const t = $("tabla");
-    t.innerHTML = `<thead><tr><th></th><th>Estudiante</th><th>Cédula</th><th>Celdas con nota hoy</th><th>Celdas recuperables</th><th>De dónde saldrían</th></tr></thead>`;
+    t.innerHTML = `<thead><tr><th></th><th>Estudiante</th><th>Cédula</th><th>Clase</th><th>Celdas con nota hoy</th><th>Celdas recuperables</th><th>De dónde saldrían</th></tr></thead>`;
     const tb = document.createElement("tbody");
     resultados.forEach((r, i) => {
       const n = Object.keys(r.combinado).length;
       const origen = r.util.length ? r.util.map((f) => `• ${esc(f.tipo)}: ${esc(f.detalle)} (+${f.recuperables.length})`).join("<br>") : '<span style="color:var(--tinta-suave);">Sin fuentes con notas faltantes</span>';
       const tr = document.createElement("tr");
       tr.innerHTML = `<td>${n ? `<input type="checkbox" data-i="${i}" ${r.marcado ? "checked" : ""}>` : ""}</td>
-        <td>${esc(`${r.est.apellido} ${r.est.nombre}`)}</td><td>${esc(r.est.cedula)}</td>
+        <td>${esc(`${r.est.apellido} ${r.est.nombre}`)}</td><td>${esc(r.est.cedula)}</td><td style="font-size:12px;">${esc(etiquetaClase(clases.find((c) => c.id === r.est.claseId) || {}))}</td>
         <td class="num">${r.nActual}</td><td class="num"><b>${n}</b>${n ? " (" + esc(Object.entries(r.combinado).map(([k, v]) => `${k.replace(/^c(\d+)n(\d+)$/, (m, c, nn) => `C${+c + 1}·N${+nn + 1}`)}=${v}`).join(", ")) + ")" : ""}</td>
         <td style="font-size:12px;">${origen}</td>`;
       tb.appendChild(tr);
@@ -225,7 +226,7 @@
         await setDoc(ref, { claseId: r.est.claseId, cedula: r.est.cedula, estudianteNombre: `${r.est.apellido} ${r.est.nombre}`, valores: { ...valoresHoy, ...aEscribir } }, { merge: true });
         hechos++;
       }
-      await registrarLog(usuario, rol, "Recuperó notas", `${etiquetaClase(clases.find((c) => c.id === $("r-clase").value) || {})} — ${hechos} estudiante(s)`);
+      await registrarLog(usuario, rol, "Recuperó notas", `${$("r-clase").value === "__todas__" ? "todas las clases" : etiquetaClase(clases.find((c) => c.id === $("r-clase").value) || {})} — ${hechos} estudiante(s)`);
       aviso.style.color = "var(--verde-marca)"; aviso.textContent = `Listo: se restauraron las notas de ${hechos} estudiante(s). Abre la planilla de la clase para comprobarlo.`;
       await revisar();
     } catch (error) {
