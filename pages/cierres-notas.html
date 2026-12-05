@@ -130,7 +130,7 @@
     pintar();
   }
 
-  const progs = () => [...new Set(enPeriodo.map((c) => c.programaId))].sort((a, b) => nombreProg(a).localeCompare(nombreProg(b)));
+  const progs = () => [...new Set(enPeriodo.map((c) => c.programaId).filter(Boolean))].sort((a, b) => nombreProg(a).localeCompare(nombreProg(b)));
   const maxCortes = () => Math.max(...progs().map(nCortes));
 
   function boton(cerrado, texto, extra = "") {
@@ -180,11 +180,15 @@
     // Limpieza: sin entradas vacías
     Object.keys(datos.programas).forEach((p) => { if (!datos.programas[p].length) delete datos.programas[p]; });
     Object.keys(datos.clases).forEach((c) => { const o = datos.clases[c]; if (!(o.cerrar || []).length && !(o.abrir || []).length) delete datos.clases[c]; });
-    await setDoc(doc(db, "cierres_corte", cierreIdDe(base)), {
-      periodoKey: `${base.anio}-${base.periodo}-${base.ciclo}`, ciudadId: base.ciudadId, ciudadNombre: base.ciudadNombre || "",
+    // Firestore rechaza campos "undefined" y nombres de campo vacíos: se limpia todo antes de guardar.
+    ["", "undefined", "null"].forEach((k) => { delete datos.programas[k]; delete datos.clases[k]; });
+    const carga = JSON.parse(JSON.stringify({
+      periodoKey: `${base.anio}-${base.periodo}-${base.ciclo}`, ciudadId: String(base.ciudadId ?? sede ?? ""), ciudadNombre: base.ciudadNombre || "",
       programas: datos.programas, clases: datos.clases, cerrados: [],
-      actualizadoPor: usuario.email, fecha: new Date().toISOString()
-    });
+      actualizadoPor: usuario.email || "", fecha: new Date().toISOString()
+    }));
+    console.log("Guardando cierre:", cierreIdDe(base), carga);
+    await setDoc(doc(db, "cierres_corte", cierreIdDe(base)), carga);
     try { await registrarLog(usuario, rol, "Cambió cierre de notas", `${descripcion} — ${base.ciudadNombre || base.ciudadId} ${base.anio}-${base.periodo}/C${base.ciclo}`); } catch (e) { /* no bloquea */ }
   }
 
@@ -197,7 +201,8 @@
       mostrarAviso("Listo: " + descripcion);
     } catch (error) {
       datos = copia;
-      mostrarAviso(`No se pudo guardar (${error.code || error.message}).`, "error");
+      console.error("Cierre de notas:", error);
+      mostrarAviso(`No se pudo guardar (${error.code || ""}) ${error.message || ""}`.slice(0, 300), "error");
     }
     pintar();
   }
