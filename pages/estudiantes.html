@@ -105,6 +105,8 @@
   import { leerClases } from "../js/clases-lectura.js?v=1";
   import { db } from "../js/firebase-config.js?v=3";
   import { collection, getDocs, getDoc, doc, deleteDoc, setDoc, updateDoc, deleteField, query, where } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
+  import { claveGrupo, anclaDelGrupo } from "../js/grupos.js?v=1";
+  import { calcularUmbrales, estadoInasistencia, ETIQUETA_ESTADO } from "../js/umbrales.js?v=1";
   import { cargarDestinos, etiquetaDestino, moverEstudiante, datosDirectorio, normalizar } from "../js/matricula.js?v=1";
 
   const { usuario, rol, perfil } = await requireAuth(["master", "admin", "coordinador", "secretaria"]);
@@ -131,22 +133,64 @@
       const valores = snapNotas.exists() ? (snapNotas.data().valores || {}) : {};
       const encabezado = `<h3>${escN(e.apellido)} ${escN(e.nombre)}</h3>
         <p style="color:var(--tinta-suave); margin:0 0 6px; font-size:13px;">Cédula ${escN(e.cedula)} · ${escN(e.claseTexto || "")} · ${escN(e.ciudadNombre || "")}${e.estado === "movido" ? " · <b>clase anterior (fue movido)</b>" : ""}</p>`;
-      if (!programa) { cont.innerHTML = encabezado + `<p style="color:var(--error);">No se encontró el programa de notas de esta clase (puede haber sido borrada o no tienes acceso).</p>`; return; }
-      let html = encabezado, final = 0, completo = true;
-      (programa.cortes || []).forEach((corte, c) => {
-        let prom = 0, comp = true;
-        html += `<table><thead><tr><th>${escN(corte.nombre)} (${corte.peso}%)</th><th class="num">Peso</th><th class="num">Nota</th></tr></thead><tbody>`;
-        (corte.notas || []).forEach((n, i) => {
-          const v = valores[`c${c}n${i}`];
-          const hay = v !== undefined && v !== null && v !== "" && !isNaN(Number(v));
-          if (hay) prom += Number(v) * (n.porcentaje / 100); else comp = false;
-          html += `<tr><td>${escN(n.nombre)}</td><td class="num">${n.porcentaje}%</td><td class="num">${hay ? Number(v).toFixed(1) : "—"}</td></tr>`;
+      let html = encabezado;
+      if (!programa) {
+        html += `<p style="color:var(--error);">No se encontró el programa de notas de esta clase (puede haber sido borrada o no tienes acceso).</p>`;
+      } else {
+        let final = 0, completo = true;
+        html += `<h4 style="margin:14px 0 0;">Notas</h4>`;
+        (programa.cortes || []).forEach((corte, c) => {
+          let prom = 0, comp = true;
+          html += `<table><thead><tr><th>${escN(corte.nombre)} (${corte.peso}%)</th><th class="num">Peso</th><th class="num">Nota</th></tr></thead><tbody>`;
+          (corte.notas || []).forEach((n, i) => {
+            const v = valores[`c${c}n${i}`];
+            const hay = v !== undefined && v !== null && v !== "" && !isNaN(Number(v));
+            if (hay) prom += Number(v) * (n.porcentaje / 100); else comp = false;
+            html += `<tr><td>${escN(n.nombre)}</td><td class="num">${n.porcentaje}%</td><td class="num">${hay ? Number(v).toFixed(1) : "—"}</td></tr>`;
+          });
+          html += `<tr class="promedio"><td colspan="2">Promedio del corte</td><td class="num">${comp ? fmtN(prom) : "—"}</td></tr></tbody></table>`;
+          if (comp) final += prom * (corte.peso / 100); else completo = false;
         });
-        html += `<tr class="promedio"><td colspan="2">Promedio del corte</td><td class="num">${comp ? fmtN(prom) : "—"}</td></tr></tbody></table>`;
-        if (comp) final += prom * (corte.peso / 100); else completo = false;
-      });
-      html += `<p style="font-size:15px;"><b>Nota final:</b> ${completo ? fmtN(final) : "— (faltan notas por registrar)"}</p>`;
-      if (!snapNotas.exists()) html += `<p style="font-size:12.5px; color:var(--tinta-suave);">Este estudiante no tiene notas registradas en esta clase.${e.estado === "movido" ? "" : " Si lo movieron de otra, usa \"Recuperar notas\" (Master/Admin)."}</p>`;
+        html += `<p style="font-size:15px;"><b>Nota final:</b> ${completo ? fmtN(final) : "— (faltan notas por registrar)"}</p>`;
+        if (!snapNotas.exists()) html += `<p style="font-size:12.5px; color:var(--tinta-suave);">Este estudiante no tiene notas registradas en esta clase.${e.estado === "movido" ? "" : " Si lo movieron de otra, usa \"Recuperar notas\" (Master/Admin)."}</p>`;
+      }
+
+      // ── Asistencia ──
+      html += `<h4 style="margin:18px 0 6px;">Asistencia</h4>`;
+      try {
+        let ancla = e.claseId;
+        if (clase && claveGrupo({ id: e.claseId, ...clase }) !== e.claseId) {
+          const todasLasClases = (await leerClases(db, rol, perfil, [], { incluirDistancia: true })).docs.map((d) => ({ id: d.id, ...d.data() }));
+          ancla = anclaDelGrupo([{ id: e.claseId, ...clase }], todasLasClases);
+        }
+        const snapSes = await getDocs(collection(db, "clases", ancla, "sesiones"));
+        const sesiones = snapSes.docs.map((d) => ({ id: d.id, ...d.data() })).filter((x) => !x.festivo).sort((a, b) => (a.fecha || a.id).localeCompare(b.fecha || b.id));
+        if (!sesiones.length) {
+          html += `<p style="color:var(--tinta-suave); font-size:13px;">Todavía no hay asistencia tomada en esta clase.</p>`;
+        } else {
+          let horas = 0, spTotal = 0, spHechas = 0;
+          const faltas = [];
+          sesiones.forEach((x) => {
+            const marc = ((x.ausencias || {})[e.cedula] || []);
+            const n = marc.filter(Boolean).length;
+            horas += n;
+            if (x.speaking) { spTotal++; if ((x.speakingRealizada || {})[e.cedula]) spHechas++; }
+            if (n) faltas.push({ fecha: x.fecha || x.id, n, de: x.numBloques || marc.length || 1, tema: x.tema || "" });
+          });
+          const umb = programa && clase ? calcularUmbrales(programa, clase.nivel) : null;
+          const estado = umb ? estadoInasistencia(horas, umb) : "ok";
+          const colorEstado = estado === "perdida" ? "#8a3a22" : estado === "alerta2" ? "#8a4b12" : estado === "alerta1" ? "#7a5d00" : "inherit";
+          html += `<p style="font-size:14px; margin:4px 0 8px;">Clases con asistencia tomada: <b>${sesiones.length}</b> · Horas de inasistencia: <b style="color:${colorEstado};">${horas.toFixed(2)}</b>${umb ? ` · Estado: <b style="color:${colorEstado};">${ETIQUETA_ESTADO[estado]}</b> <span style="color:var(--tinta-suave); font-size:12px;">(pierde con más de ${umb.perdida} h)</span>` : ""}${spTotal ? ` · 🎤 Speaking realizadas: <b>${spHechas}</b> de ${spTotal}` : ""}</p>`;
+          if (!faltas.length) {
+            html += `<p style="font-size:13px; color:#2d6a58;">Sin inasistencias registradas.</p>`;
+          } else {
+            html += `<table><thead><tr><th>Fecha</th><th class="num">Horas ausente</th><th>Tema de ese día</th></tr></thead><tbody>${faltas.map((f) => `<tr><td>${escN(f.fecha)}</td><td class="num">${f.n} de ${f.de}</td><td style="font-size:12.5px;">${escN(f.tema || "—")}</td></tr>`).join("")}</tbody></table>`;
+          }
+        }
+      } catch (errAs) {
+        console.error(errAs);
+        html += `<p style="color:var(--error); font-size:13px;">No se pudo cargar la asistencia (${escN(errAs.code || errAs.message)}).</p>`;
+      }
       cont.innerHTML = html;
     } catch (error) {
       console.error(error);
@@ -340,7 +384,7 @@
         <td>${e.correo || "—"}</td>
         <td>${e.claseTexto || "—"}${movido ? `<br><span style="font-size:11.5px;">Movido a ${e.movidoATexto || "otra clase"}</span>` : ""}</td>
         <td>${e.ciudadNombre || "—"}</td>
-        <td style="white-space:nowrap;"><button class="btn-notas" data-id="${e.id}" style="color:var(--verde-marca); margin-right:10px; font-weight:600;">${movido ? "Ver notas (clase anterior)" : "Ver notas"}</button>${movido ? "" : `<button class="btn-mover" data-id="${e.id}">Mover</button><button class="btn-corregir" data-id="${e.id}" style="color:var(--azul-profundo); margin-right:10px;">Corregir nombre</button><button class="btn-borrar" data-id="${e.id}" data-nombre="${e.nombre} ${e.apellido}">Quitar</button>`}</td>
+        <td style="white-space:nowrap;"><button class="btn-notas" data-id="${e.id}" style="color:var(--verde-marca); margin-right:10px; font-weight:600;">${movido ? "Ver notas y asistencia (clase anterior)" : "Ver notas y asistencia"}</button>${movido ? "" : `<button class="btn-mover" data-id="${e.id}">Mover</button><button class="btn-corregir" data-id="${e.id}" style="color:var(--azul-profundo); margin-right:10px;">Corregir nombre</button><button class="btn-borrar" data-id="${e.id}" data-nombre="${e.nombre} ${e.apellido}">Quitar</button>`}</td>
       `;
       cuerpo.appendChild(fila);
     });
