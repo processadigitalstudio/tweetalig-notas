@@ -18,6 +18,15 @@
   .fila-mover td { background: var(--superficie); }
   .fila-mover select { font-family: var(--fuente-cuerpo); font-size: 13px; padding: 6px 8px; border: 1px solid var(--linea); border-radius: 6px; max-width: 420px; }
   .fila-mover button.confirmar { background: var(--verde-marca); color: #fff; text-decoration: none; padding: 7px 12px; border-radius: 6px; margin-left: 8px; }
+  .modal-notas { position: fixed; inset: 0; background: rgba(20,30,40,.45); display: none; align-items: flex-start; justify-content: center; padding: 40px 16px; overflow-y: auto; z-index: 50; }
+  .modal-notas .caja { background: var(--fondo); border-radius: 12px; padding: 22px 24px; width: 100%; max-width: 760px; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+  .modal-notas h3 { margin: 0 0 4px; }
+  .modal-notas table { width: 100%; border-collapse: collapse; margin: 10px 0 16px; font-size: 13.5px; }
+  .modal-notas th, .modal-notas td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--linea); }
+  .modal-notas th { font-size: 11.5px; text-transform: uppercase; color: var(--tinta-suave); font-weight: 500; }
+  .modal-notas td.num { text-align: center; }
+  .modal-notas .promedio td { background: var(--superficie); font-weight: 600; }
+  .modal-notas .cerrar-modal { float: right; background: none; border: 1px solid var(--linea); border-radius: 6px; padding: 6px 12px; cursor: pointer; color: var(--tinta); text-decoration: none; }
 </style>
 </head>
 <body>
@@ -79,11 +88,16 @@
     </p>
 
     <table class="tabla-simple">
-      <thead><tr><th>No.</th><th>Nombre</th><th>Cédula</th><th>Período</th><th>Correo</th><th>Clase</th><th>Sede</th><th></th></tr></thead>
+      <thead><tr><th>No.</th><th>Nombre</th><th>Cédula</th><th>Período</th><th>Correo</th><th>Clase</th><th>Sede</th><th>Acciones</th></tr></thead>
       <tbody id="lista-estudiantes"></tbody>
     </table>
   </main>
 </div>
+
+<div class="modal-notas" id="modal-notas"><div class="caja">
+  <button type="button" class="cerrar-modal" id="cerrar-modal-notas">Cerrar</button>
+  <div id="contenido-modal-notas"></div>
+</div></div>
 
 <script type="module">
   import { requireAuth, registrarLog } from "../js/auth.js?v=3";
@@ -96,6 +110,49 @@
   const { usuario, rol, perfil } = await requireAuth(["master", "admin", "coordinador", "secretaria"]);
 
   let todos = [];
+
+  // ───── Ver notas de un estudiante (solo lectura) ─────
+  const escN = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmtN = (v) => (v === null || v === undefined || isNaN(v)) ? "—" : Number(v).toFixed(2);
+  document.getElementById("cerrar-modal-notas").addEventListener("click", () => { document.getElementById("modal-notas").style.display = "none"; });
+  document.getElementById("modal-notas").addEventListener("click", (ev) => { if (ev.target.id === "modal-notas") ev.target.style.display = "none"; });
+
+  async function verNotas(e) {
+    if (!e) return;
+    const modal = document.getElementById("modal-notas"), cont = document.getElementById("contenido-modal-notas");
+    modal.style.display = "flex";
+    cont.innerHTML = `<h3>${escN(e.apellido)} ${escN(e.nombre)}</h3><p style="color:var(--tinta-suave);">Cargando notas...</p>`;
+    try {
+      const snapClase = await getDoc(doc(db, "clases", e.claseId));
+      const clase = snapClase.exists() ? snapClase.data() : null;
+      const snapProg = clase?.programaId ? await getDoc(doc(db, "programas", clase.programaId)) : null;
+      const programa = snapProg && snapProg.exists() ? snapProg.data() : null;
+      const snapNotas = await getDoc(doc(db, "notas", `${e.claseId}_${e.cedula}`));
+      const valores = snapNotas.exists() ? (snapNotas.data().valores || {}) : {};
+      const encabezado = `<h3>${escN(e.apellido)} ${escN(e.nombre)}</h3>
+        <p style="color:var(--tinta-suave); margin:0 0 6px; font-size:13px;">Cédula ${escN(e.cedula)} · ${escN(e.claseTexto || "")} · ${escN(e.ciudadNombre || "")}${e.estado === "movido" ? " · <b>clase anterior (fue movido)</b>" : ""}</p>`;
+      if (!programa) { cont.innerHTML = encabezado + `<p style="color:var(--error);">No se encontró el programa de notas de esta clase (puede haber sido borrada o no tienes acceso).</p>`; return; }
+      let html = encabezado, final = 0, completo = true;
+      (programa.cortes || []).forEach((corte, c) => {
+        let prom = 0, comp = true;
+        html += `<table><thead><tr><th>${escN(corte.nombre)} (${corte.peso}%)</th><th class="num">Peso</th><th class="num">Nota</th></tr></thead><tbody>`;
+        (corte.notas || []).forEach((n, i) => {
+          const v = valores[`c${c}n${i}`];
+          const hay = v !== undefined && v !== null && v !== "" && !isNaN(Number(v));
+          if (hay) prom += Number(v) * (n.porcentaje / 100); else comp = false;
+          html += `<tr><td>${escN(n.nombre)}</td><td class="num">${n.porcentaje}%</td><td class="num">${hay ? Number(v).toFixed(1) : "—"}</td></tr>`;
+        });
+        html += `<tr class="promedio"><td colspan="2">Promedio del corte</td><td class="num">${comp ? fmtN(prom) : "—"}</td></tr></tbody></table>`;
+        if (comp) final += prom * (corte.peso / 100); else completo = false;
+      });
+      html += `<p style="font-size:15px;"><b>Nota final:</b> ${completo ? fmtN(final) : "— (faltan notas por registrar)"}</p>`;
+      if (!snapNotas.exists()) html += `<p style="font-size:12.5px; color:var(--tinta-suave);">Este estudiante no tiene notas registradas en esta clase.${e.estado === "movido" ? "" : " Si lo movieron de otra, usa \"Recuperar notas\" (Master/Admin)."}</p>`;
+      cont.innerHTML = html;
+    } catch (error) {
+      console.error(error);
+      cont.innerHTML = `<h3>${escN(e.apellido)} ${escN(e.nombre)}</h3><p style="color:var(--error);">No se pudieron cargar las notas (${escN(error.code || error.message)}).</p>`;
+    }
+  }
   let clasesNuevo = [];
 
   // ───── Nuevo estudiante (uno solo) ─────
@@ -283,11 +340,12 @@
         <td>${e.correo || "—"}</td>
         <td>${e.claseTexto || "—"}${movido ? `<br><span style="font-size:11.5px;">Movido a ${e.movidoATexto || "otra clase"}</span>` : ""}</td>
         <td>${e.ciudadNombre || "—"}</td>
-        <td style="white-space:nowrap;">${movido ? "" : `<button class="btn-mover" data-id="${e.id}">Mover</button><button class="btn-corregir" data-id="${e.id}" style="color:var(--azul-profundo); margin-right:10px;">Corregir nombre</button><button class="btn-borrar" data-id="${e.id}" data-nombre="${e.nombre} ${e.apellido}">Quitar</button>`}</td>
+        <td style="white-space:nowrap;"><button class="btn-notas" data-id="${e.id}" style="color:var(--verde-marca); margin-right:10px; font-weight:600;">${movido ? "Ver notas (clase anterior)" : "Ver notas"}</button>${movido ? "" : `<button class="btn-mover" data-id="${e.id}">Mover</button><button class="btn-corregir" data-id="${e.id}" style="color:var(--azul-profundo); margin-right:10px;">Corregir nombre</button><button class="btn-borrar" data-id="${e.id}" data-nombre="${e.nombre} ${e.apellido}">Quitar</button>`}</td>
       `;
       cuerpo.appendChild(fila);
     });
 
+    cuerpo.querySelectorAll(".btn-notas").forEach((b) => b.addEventListener("click", () => verNotas(todos.find((x) => x.id === b.dataset.id))));
     cuerpo.querySelectorAll(".btn-mover").forEach((b) => b.addEventListener("click", () => abrirMover(b)));
     cuerpo.querySelectorAll(".btn-corregir").forEach((b) => b.addEventListener("click", () => abrirCorregir(b)));
 
