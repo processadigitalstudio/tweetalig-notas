@@ -88,7 +88,7 @@
   // Master (Registro y Control) siempre puede editar directamente — es quien
   // tiene el control total real. Admin necesita su propia contraseña, guardada
   // en su perfil (cada Admin tiene la suya, no se comparte).
-  let edicionDesbloqueada = (rol === "profesor" || rol === "master");
+  let edicionDesbloqueada = (rol === "profesor" || rol === "master" || rol === "coordinador" || rol === "secretaria");
 
   if (rol === "admin") {
     document.getElementById("candado-edicion").style.display = "block";
@@ -109,12 +109,6 @@
         alert("Contraseña incorrecta.");
       }
     });
-  } else if (rol === "coordinador" || rol === "secretaria") {
-    // Solo un aviso de solo-lectura, SIN botón de desbloquear — las notas
-    // solo las edita Master/Admin, nunca coordinación.
-    document.getElementById("candado-edicion").style.display = "block";
-    document.getElementById("estado-candado").textContent = "🔒 Solo lectura — las notas las edita únicamente el profesor o Master.";
-    document.getElementById("boton-desbloquear").style.display = "none";
   }
 
   let correoActivo = usuario.email.toLowerCase();

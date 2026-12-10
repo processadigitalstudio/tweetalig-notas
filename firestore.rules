@@ -421,11 +421,11 @@ service cloud.firestore {
 
       // Leer: admin/master (todo), coordinación (solo su sede), profesor (solo sus clases).
       allow read: if estaLogueado() && (esAdminOMaster() || esMiSedeComoCoordinacion() || esMiPropiaClase());
-      // Escribir: SOLO admin/master o el profesor dueño de la clase, Y SOLO
+      // Escribir: admin/master, coordinación/secretaría de la sede, o el profesor dueño de la clase, Y SOLO
       // si el período de esa clase sigue activo (Master siempre puede, sin excepción).
       allow create, update: if estaLogueado() && (
         esMaster() ||
-        ((esAdminOMaster() || esMiPropiaClase()) && periodoEstaActivo(claseReferenciada()) &&
+        ((esAdminOMaster() || esMiPropiaClase() || esMiSedeComoCoordinacion()) && periodoEstaActivo(claseReferenciada()) &&
           !(miRol() == 'profesor' && (profesorTocaCorteCerrado() || profesorQuitaNotas())))
       );
       allow delete: if esAdminOMaster();
@@ -434,7 +434,7 @@ service cloud.firestore {
       // Mismo criterio de lectura que la nota; nunca se edita ni se borra.
       match /historial/{historialId} {
         allow read: if estaLogueado() && (esAdminOMaster() || esMiSedeComoCoordinacion() || esMiPropiaClase());
-        allow create: if estaLogueado() && (esMaster() || esAdminOMaster() || esMiPropiaClase());
+        allow create: if estaLogueado() && (esMaster() || esAdminOMaster() || esMiPropiaClase() || esMiSedeComoCoordinacion());
         allow update, delete: if false;
       }
     }
