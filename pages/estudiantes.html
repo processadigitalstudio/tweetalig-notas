@@ -152,6 +152,13 @@
           if (comp) final += prom * (corte.peso / 100); else completo = false;
         });
         html += `<p style="font-size:15px;"><b>Nota final:</b> ${completo ? fmtN(final) : "— (faltan notas por registrar)"}</p>`;
+        try {
+          const sh = await getDoc(doc(db, "habilitaciones_nota", `${e.claseId}_${e.cedula}`));
+          if (sh.exists()) {
+            const h = Number(sh.data().nota);
+            html += `<p style="font-size:14px; padding:8px 10px; background:var(--superficie); border-radius:8px;"><b>Habilitación:</b> ${h.toFixed(1)} (70 %) · <b>Nota con habilitación:</b> ${completo ? fmtN(final * 0.3 + h * 0.7) : "—"} <span style="color:var(--tinta-suave); font-size:12px;">(30 % nota final anterior + 70 % habilitación)</span></p>`;
+          }
+        } catch (eh) { /* sin acceso: no se muestra */ }
         if (!snapNotas.exists()) html += `<p style="font-size:12.5px; color:var(--tinta-suave);">Este estudiante no tiene notas registradas en esta clase.${e.estado === "movido" ? "" : " Si lo movieron de otra, usa \"Recuperar notas\" (Master/Admin)."}</p>`;
       }
 

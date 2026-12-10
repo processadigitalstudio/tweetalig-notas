@@ -80,7 +80,7 @@
   import { infoPeriodos, pintarTarjetas } from "../js/tarjetas-clases.js?v=1";
   import { descargarTabla } from "../js/exportar.js";
   import { db } from "../js/firebase-config.js?v=3";
-  import { collection, getDocs, getDoc, doc, setDoc, updateDoc, query, where } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
+  import { collection, getDocs, getDoc, doc, setDoc, deleteDoc, updateDoc, query, where } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
   import { badgeReporte, separarMovidos, montarPanelProfesor, cargarEstudiantesDeClases } from "../js/matricula.js?v=1";
 
   const { usuario, rol, perfil } = await requireAuth(["profesor", "master", "admin", "coordinador", "secretaria"]);
@@ -220,6 +220,8 @@
   let grupoActual = null;
   let notasGuardadas = {};
   let cierres = {};          // sedeId -> documento de cierres (programas / clases / cerrados)
+  let habilitaciones = {};   // cedula -> nota de habilitación (SOLO roles administrativos; el profesor nunca la carga)
+  const veHabilitacion = () => rol !== "profesor";
   let cargaPlanillaId = 0;   // para ignorar cargas viejas si se cambia de clase rápido
 
   const periodoClaveActual = () => { const c = grupoActual.clases[0]; return `${c.anio}-${c.periodo}-${c.ciclo}`; };
@@ -307,6 +309,14 @@
           saltos++;
         }
         notasGuardadas[est.cedula] = valores;
+      }
+      habilitaciones = {};
+      if (veHabilitacion()) {
+        const hs = await Promise.all(todos.map(async (est) => {
+          try { return await getDoc(doc(db, "habilitaciones_nota", `${est.claseId}_${est.cedula}`)); } catch (e) { return null; }
+        }));
+        if (miCarga !== cargaPlanillaId) return;
+        todos.forEach((est, i) => { if (hs[i] && hs[i].exists() && hs[i].data().nota !== undefined) habilitaciones[est.cedula] = Number(hs[i].data().nota); });
       }
       if (heredadas) mostrarAviso(`${heredadas} estudiante(s) venían de otra clase: se muestran sus notas anteriores. Pulsa "Guardar notas" para dejarlas en esta clase.`);
 
@@ -508,6 +518,53 @@
     cuerpo.appendChild(aviso);
   }
 
+
+  // ───── Habilitación: nueva nota = 30 % nota final anterior + 70 % habilitación ─────
+  function notaConHabilitacion(cedula) {
+    const h = habilitaciones[cedula];
+    const nf = calcularNotaFinal(cedula);
+    if (h === undefined || nf === null) return null;
+    return nf * 0.3 + h * 0.7;
+  }
+
+  async function guardarHabilitaciones(tabla, aviso) {
+    if (!veHabilitacion()) return;
+    aviso.style.color = ""; aviso.textContent = "Guardando...";
+    let cambios = 0;
+    try {
+      for (const inp of tabla.querySelectorAll(".input-hab")) {
+        const c = inp.dataset.cedula;
+        const t = inp.value.trim().replace(",", ".");
+        const previo = habilitaciones[c];
+        const est = estudiantesActuales.find((e) => e.cedula === c);
+        const ref = doc(db, "habilitaciones_nota", `${inp.dataset.clase}_${c}`);
+        if (t === "") {
+          if (previo !== undefined) { await deleteDoc(ref); delete habilitaciones[c]; cambios++; }
+          continue;
+        }
+        const v = Number(t);
+        if (isNaN(v) || v < 0 || v > 5) throw new Error(`La nota de habilitación de ${est ? est.apellido + " " + est.nombre : c} debe estar entre 0.0 y 5.0.`);
+        if (previo === v) continue;
+        const nf = calcularNotaFinal(c);
+        const datos = {
+          claseId: inp.dataset.clase, cedula: c, estudianteNombre: est ? `${est.apellido} ${est.nombre}` : "",
+          nota: v, notaFinalAnterior: nf === null ? null : Number(nf.toFixed(4)),
+          notaConHabilitacion: nf === null ? null : Number((nf * 0.3 + v * 0.7).toFixed(4)),
+          registradoPor: usuario.email, fecha: new Date().toISOString()
+        };
+        if (previo !== undefined) datos.habilitacionAnterior = previo;
+        await setDoc(ref, datos);
+        habilitaciones[c] = v; cambios++;
+      }
+      if (cambios) { try { await registrarLog(usuario, rol, "Registró notas de habilitación", `${grupoActual.etiqueta} — ${cambios} cambio(s)`); } catch (e) { /* no bloquea */ } }
+      aviso.style.color = "#2E6E4E"; aviso.textContent = cambios ? `Habilitaciones guardadas (${cambios}).` : "No había cambios.";
+      mostrarAviso(cambios ? `Habilitaciones guardadas (${cambios}).` : "No había cambios por guardar.");
+    } catch (error) {
+      console.error(error);
+      aviso.style.color = "var(--error)"; aviso.textContent = `No se pudo guardar: ${error.code || ""} ${error.message || ""}`.slice(0, 200);
+    }
+  }
+
   function pintarResumen() {
     const cuerpo = document.getElementById("cuerpo-planilla");
     const tabla = document.createElement("table");
@@ -520,6 +577,8 @@
     if (esProfesorPropio) theadHtml += `<th style="text-align:left;">Correo</th>`;
     programaActual.cortes.forEach((c) => { theadHtml += `<th>${c.nombre} (${c.peso}%)</th>`; });
     theadHtml += `<th class="col-final">Nota final</th>`;
+    const conHab = veHabilitacion();
+    if (conHab) theadHtml += `<th title="Solo la ven coordinación, secretaría, Admin y Master">Habilitación<br>(70%)</th><th class="col-final">Nota con<br>habilitación</th>`;
     if (verHistorial) theadHtml += `<th>Historial</th>`;
     theadHtml += `</tr>`;
     tabla.innerHTML = `<thead>${theadHtml}</thead><tbody></tbody>`;
@@ -534,6 +593,10 @@
         celdas += `<td>${formatear(calcularPromedioCorte(est.cedula, i))}</td>`;
       });
       celdas += `<td class="col-final">${formatear(calcularNotaFinal(est.cedula))}</td>`;
+      if (conHab) {
+        const h = habilitaciones[est.cedula];
+        celdas += `<td><input type="text" inputmode="decimal" class="input-hab" data-cedula="${est.cedula}" data-clase="${est.claseId}" value="${h === undefined ? "" : h}" placeholder="0.0-5.0" style="width:70px;"></td><td class="col-final" id="hab-final-${est.cedula}">${formatear(notaConHabilitacion(est.cedula))}</td>`;
+      }
       if (verHistorial) {
         celdas += `<td><button type="button" class="boton-secundario btn-ver-historial" data-cedula="${est.cedula}" data-clase="${est.claseId}">Ver</button></td>`;
       }
@@ -550,6 +613,7 @@
         celdas += `<td>${formatear(calcularPromedioCorte(est.cedula, i))}</td>`;
       });
       celdas += `<td class="col-final">${formatear(calcularNotaFinal(est.cedula))}</td>`;
+      if (conHab) celdas += `<td></td><td></td>`;
       if (verHistorial) celdas += `<td></td>`;
       const fila = document.createElement("tr");
       fila.style.cssText = "opacity:0.55; background:var(--superficie);";
@@ -558,7 +622,30 @@
     });
 
     cuerpo.innerHTML = "";
+    if (conHab) {
+      const nota = document.createElement("p");
+      nota.style.cssText = "margin:0 0 10px; font-size:12.5px; color:var(--tinta-suave); max-width:720px;";
+      nota.textContent = "Habilitación: la nota final anterior pesa 30 % y la nota de habilitación 70 %. Esta columna solo la ven coordinación, secretaría, Admin y Master; los profesores no la ven.";
+      cuerpo.appendChild(nota);
+    }
     cuerpo.appendChild(tabla);
+
+    if (conHab) {
+      tabla.querySelectorAll(".input-hab").forEach((inp) => inp.addEventListener("input", () => {
+        const t = inp.value.trim().replace(",", ".");
+        const c = inp.dataset.cedula;
+        const celda = document.getElementById(`hab-final-${c}`);
+        const v = Number(t);
+        const nf = calcularNotaFinal(c);
+        celda.textContent = (t !== "" && !isNaN(v) && v >= 0 && v <= 5 && nf !== null) ? formatear(nf * 0.3 + v * 0.7) : "—";
+        inp.style.borderColor = (t === "" || (!isNaN(v) && v >= 0 && v <= 5)) ? "" : "var(--error)";
+      }));
+      const bg = document.createElement("button");
+      bg.className = "boton-primario"; bg.textContent = "Guardar habilitaciones"; bg.style.cssText = "margin-top:14px; width:auto; padding:10px 18px;";
+      const av = document.createElement("span"); av.style.cssText = "margin-left:12px; font-size:13px;";
+      bg.addEventListener("click", () => guardarHabilitaciones(tabla, av));
+      cuerpo.appendChild(bg); cuerpo.appendChild(av);
+    }
 
     if (esProfesorPropio) {
       const botonGuardarCorreos = document.createElement("button");

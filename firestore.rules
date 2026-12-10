@@ -356,6 +356,22 @@ service cloud.firestore {
       allow delete: if estaLogueado() && esAdminOMaster();
     }
 
+    // Notas de HABILITACIÓN (nueva nota = 30 % nota final anterior + 70 % habilitación).
+    // Solo las ven y las escriben Master, Admin, coordinación y secretaría (de la sede de la clase).
+    // El profesor NO tiene ningún acceso. ID: "{claseId}_{cedula}".
+    match /habilitaciones_nota/{id} {
+      function claseDeHab() {
+        return get(/databases/$(database)/documents/clases/$(id.split('_')[0])).data;
+      }
+      function esMiSedeHab() {
+        return miRol() in ['coordinador', 'secretaria'] && claseDeHab().ciudadId in misSedes();
+      }
+      allow read: if estaLogueado() && (esAdminOMaster() || esMiSedeHab());
+      allow create, update: if estaLogueado() && (esAdminOMaster() || esMiSedeHab()) &&
+        request.resource.data.nota is number && request.resource.data.nota >= 0 && request.resource.data.nota <= 5;
+      allow delete: if estaLogueado() && (esAdminOMaster() || esMiSedeHab());
+    }
+
     match /notas/{id} {
       function claseIdDelDocumento() {
         return id.split('_')[0];
